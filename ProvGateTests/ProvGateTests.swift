@@ -358,3 +358,25 @@ struct CarPlayButtonTests {
         #expect(titles == ["Pedestrian", "Full Open", "Left", "Right"])
     }
 }
+
+struct GateIndicatorTests {
+    @Test func offlinePresenceIsOffline() {
+        #expect(GateHelpers.gateIndicator(presence: .offline, heartbeatOnline: true) == .offline)
+        #expect(GateHelpers.gateIndicator(presence: .offline, heartbeatOnline: nil) == .offline)
+    }
+    @Test func onlinePresence() {
+        #expect(GateHelpers.gateIndicator(presence: .online, heartbeatOnline: false) == .notResponding)
+        #expect(GateHelpers.gateIndicator(presence: .online, heartbeatOnline: true) == .online)
+        #expect(GateHelpers.gateIndicator(presence: .online, heartbeatOnline: nil) == .online)
+    }
+    @Test func unknownPresenceFallsBackToHeartbeat() {
+        #expect(GateHelpers.gateIndicator(presence: .unknown, heartbeatOnline: true) == .online)
+        #expect(GateHelpers.gateIndicator(presence: .unknown, heartbeatOnline: false) == .offline)
+        #expect(GateHelpers.gateIndicator(presence: .unknown, heartbeatOnline: nil) == .checking)
+    }
+    @Test func parsesPresenceState() {
+        #expect(GateHelpers.presenceState(from: #"{"state":"online","since":"2026-11-29T17:02:21Z","version":"v1"}"#) == "online")
+        #expect(GateHelpers.presenceState(from: #"{"state":"offline"}"#) == "offline")
+        #expect(GateHelpers.presenceState(from: "garbage") == nil)
+    }
+}

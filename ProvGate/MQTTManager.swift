@@ -22,6 +22,8 @@ final class MQTTManager: NSObject {
     private(set) var notificationMessage: String? = nil
     private(set) var gateStatus: String? = nil
     private(set) var gateOnline: Bool? = nil
+    private(set) var gatePresence: GatePresence = .unknown
+    private(set) var gateOfflineSince: Date? = nil
     struct CommandResult { let action: String; let isOutsideView: Bool; let success: Bool }
     private(set) var lastCommandResult: CommandResult? = nil
 
@@ -211,12 +213,23 @@ final class MQTTManager: NSObject {
         }
     }
 
+    private func markGateAlive() {
+        gateOnline = true
+        heartbeatWatchdog?.cancel()
+        heartbeatWatchdog = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(150))
+            self?.gateOnline = false
+        }
+    }
+
     private func teardown() {
         connectionTimeoutTask?.cancel()
         connectionTimeoutTask = nil
         heartbeatWatchdog?.cancel()
         heartbeatWatchdog = nil
         gateOnline = nil
+        gatePresence = .unknown
+        gateOfflineSince = nil
         client?.disconnect()
         client = nil
         pendingCommands.removeAll()
@@ -303,6 +316,7 @@ extension MQTTManager: CocoaMQTT5Delegate {
                 statusMessage = isDryRun ? "Connected · DRY RUN" : "Connected"
                 notify(isDryRun ? "Connected (dry run)" : "Connected successfully")
                 mqtt5.subscribe("\(topicPrefix)/status", qos: .qos1)
+                mqtt5.subscribe("\(topicPrefix)/presence", qos: .qos1)
                 mqtt5.subscribe("\(topicPrefix)/responses/#", qos: .qos1)
             } else {
                 connectionState = .disconnected
@@ -319,16 +333,26 @@ extension MQTTManager: CocoaMQTT5Delegate {
     nonisolated func mqtt5(_ mqtt5: CocoaMQTT5, didReceiveMessage message: CocoaMQTT5Message, id: UInt16, publishData: MqttDecodePublish?) {
         let topic = message.topic
         let payload = message.string
+        let retained = message.retained
         let corrData = publishData?.correlationData
         Task { @MainActor [weak self] in
             guard let self else { return }
             if topic == "\(topicPrefix)/status" {
                 gateStatus = payload
-                gateOnline = true
-                heartbeatWatchdog?.cancel()
-                heartbeatWatchdog = Task { @MainActor [weak self] in
-                    try? await Task.sleep(for: .seconds(150))
-                    self?.gateOnline = false
+                markGateAlive()
+                return
+            }
+            if topic == "\(topicPrefix)/presence" {
+                guard let payload, let state = GateHelpers.presenceState(from: payload) else { return }
+                switch state {
+                case "online":
+                    gatePresence = .online
+                    gateOfflineSince = nil
+                    markGateAlive()
+                case "offline":
+                    gatePresence = .offline
+                    gateOfflineSince = retained ? nil : Date()
+                default: break
                 }
                 return
             }
@@ -359,6 +383,8 @@ extension MQTTManager: CocoaMQTT5Delegate {
             heartbeatWatchdog?.cancel()
             heartbeatWatchdog = nil
             gateOnline = nil
+            gatePresence = .unknown
+            gateOfflineSince = nil
             scheduleReconnect()
         }
     }
