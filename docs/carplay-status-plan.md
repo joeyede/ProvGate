@@ -204,7 +204,7 @@ a minimum visible duration so a fast reply doesn't flash the indicator.
 - Build:
   `xcodebuild -project ProvGate.xcodeproj -scheme ProvGate -destination 'platform=iOS Simulator,name=iPhone 17' build`
   then `bash scripts/run-tests.sh`.
-- Manual: run the Android repo's `tools/gate-emulator` against dry-run topics and
+- Manual: run the gate emulator (`cd ~/proj/gate-project/gate-remote && make emulator`; gate-remote in emulator mode on `gate/test`) against dry-run topics and
   watch the CarPlay simulator show Online + "Sending…" + Success/Failed.
 
 ---

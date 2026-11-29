@@ -27,6 +27,6 @@ flips to `true` when the first passive heartbeat arrives — up to 60 seconds.
 - A ping that gets no reply within ~5s means the controller is offline; leave
   `gateOnline` as `nil` ("Ready") rather than immediately setting `false` (the
   controller may just be mid-reconnect).
-- The Android emulator (`tools/gate-emulator`) would also need updating to handle
-  the `ping` action on dry-run topics.
+- The gate emulator (gate-remote in emulator mode, `make emulator` in gate-project)
+  would also need to handle the `ping` action on dry-run topics.
 - No physical gate action occurs for `ping` — safe to send on every connect.
