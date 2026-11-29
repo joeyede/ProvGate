@@ -380,3 +380,143 @@ struct GateIndicatorTests {
         #expect(GateHelpers.presenceState(from: "garbage") == nil)
     }
 }
+
+// MARK: - Gate presence handling
+
+@MainActor
+struct GatePresenceHandlingTests {
+    let store = testStore()
+    let defaults = UserDefaults(suiteName: "ProvGate.test.presence")!
+
+    init() {
+        store.clear()
+        defaults.removeObject(forKey: "provgate.isDryRun")
+    }
+
+    private func makeManager(dryRun: Bool = false) -> MQTTManager {
+        defaults.set(dryRun, forKey: "provgate.isDryRun")
+        let m = MQTTManager(store: store, defaults: defaults)
+        // No saved credentials: must not have started connecting.
+        #expect(m.connectionState == .disconnected)
+        return m
+    }
+
+    private func presence(_ m: MQTTManager, _ payload: String?, retained: Bool = false, topic: String = "gate/presence") {
+        // Wrap bare state names into the real wire format; leave anything else (garbage) as-is.
+        let wire = payload.map { ["online", "offline"].contains($0) ? "{\"state\":\"\($0)\"}" : $0 }
+        m.handleMessage(topic: topic, payload: wire, retained: retained, correlationData: nil)
+    }
+
+    @Test func onlineSetsPresenceAndHeartbeat() {
+        let m = makeManager()
+        presence(m, "online")
+        #expect(m.gatePresence == .online)
+        #expect(m.gateOfflineSince == nil)
+        #expect(m.gateOnline == true)
+    }
+
+    @Test func retainedOfflineHasNoTimestamp() {
+        let m = makeManager()
+        presence(m, "offline", retained: true)
+        #expect(m.gatePresence == .offline)
+        #expect(m.gateOfflineSince == nil)
+    }
+
+    @Test func liveOfflineStampsNow() {
+        let m = makeManager()
+        let before = Date()
+        presence(m, "offline", retained: false)
+        let after = Date()
+        #expect(m.gatePresence == .offline)
+        let since = m.gateOfflineSince
+        #expect(since != nil)
+        if let since { #expect(since >= before && since <= after) }
+    }
+
+    @Test func onlineAfterOfflineClearsTimestamp() {
+        let m = makeManager()
+        presence(m, "offline")
+        #expect(m.gateOfflineSince != nil)
+        presence(m, "online")
+        #expect(m.gatePresence == .online)
+        #expect(m.gateOfflineSince == nil)
+    }
+
+    @Test func unknownOrGarbagePayloadIsIgnored() {
+        let m = makeManager()
+        presence(m, "online")
+        for bad in ["banana", "", "{not json", "42"] {
+            presence(m, bad)
+        }
+        presence(m, nil)
+        #expect(m.gatePresence == .online)
+        #expect(m.gateOfflineSince == nil)
+
+        let fresh = makeManager()
+        presence(fresh, "banana")
+        #expect(fresh.gatePresence == .unknown)
+        #expect(fresh.gateOfflineSince == nil)
+    }
+
+    @Test func presenceOnOtherPrefixIsIgnored() {
+        let live = makeManager(dryRun: false)
+        presence(live, "online", topic: "gate/test/presence")
+        #expect(live.gatePresence == .unknown)
+
+        let dry = makeManager(dryRun: true)
+        presence(dry, "online", topic: "gate/presence")
+        #expect(dry.gatePresence == .unknown)
+        presence(dry, "online", topic: "gate/test/presence")
+        #expect(dry.gatePresence == .online)
+    }
+
+    @Test func watchdogMarksGateOfflineWithoutHeartbeat() async throws {
+        let m = makeManager()
+        m.heartbeatTimeout = .milliseconds(50)
+        presence(m, "online")
+        #expect(m.gateOnline == true)
+        try await Task.sleep(for: .milliseconds(400))
+        #expect(m.gateOnline == false)
+    }
+
+    @Test func heartbeatRefreshKeepsGateOnline() async throws {
+        let m = makeManager()
+        m.heartbeatTimeout = .milliseconds(300)
+        presence(m, "online")
+        try await Task.sleep(for: .milliseconds(150))
+        presence(m, "online")   // re-arms watchdog
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(m.gateOnline == true)
+    }
+
+    @Test func disconnectResetsPresence() {
+        let m = makeManager()
+        presence(m, "offline")
+        #expect(m.gatePresence == .offline)
+        m.disconnect()
+        #expect(m.gatePresence == .unknown)
+        #expect(m.gateOfflineSince == nil)
+        #expect(m.gateOnline == nil)
+    }
+
+    @Test func noHeartbeatOrPresenceAfterConnectMarksGateOffline() async throws {
+        let m = makeManager()
+        m.heartbeatTimeout = .milliseconds(50)
+        #expect(m.gateOnline == nil)
+        m.handleConnectAck(.success, client: nil)
+        #expect(m.connectionState == .connected)
+        #expect(m.gateOnline == nil)
+        try await Task.sleep(for: .milliseconds(400))
+        #expect(m.gateOnline == false)
+    }
+
+    @Test func presenceAfterConnectRestartsWatchdog() async throws {
+        let m = makeManager()
+        m.heartbeatTimeout = .milliseconds(300)
+        m.handleConnectAck(.success, client: nil)
+        try await Task.sleep(for: .milliseconds(150))
+        presence(m, "online")
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(m.gateOnline == true)
+    }
+}

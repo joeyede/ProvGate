@@ -35,6 +35,8 @@ final class MQTTManager: NSObject {
     @ObservationIgnored private var reconnectTask: Task<Void, Never>?
     @ObservationIgnored private var heartbeatWatchdog: Task<Void, Never>?
     @ObservationIgnored private var sendingStartedAt: Date?
+    /// Heartbeat watchdog timeout; internal so tests can shorten it.
+    @ObservationIgnored var heartbeatTimeout: Duration = .seconds(150)
     private static let minSendingDisplaySeconds = 0.7
     private(set) var reconnectAttempt = 0
     static let maxReconnectAttempts = 5
@@ -215,9 +217,15 @@ final class MQTTManager: NSObject {
 
     private func markGateAlive() {
         gateOnline = true
+        startHeartbeatWatchdog()
+    }
+
+    /// (Re)arms the watchdog that flips gateOnline to false if nothing arrives within heartbeatTimeout.
+    private func startHeartbeatWatchdog() {
         heartbeatWatchdog?.cancel()
         heartbeatWatchdog = Task { @MainActor [weak self] in
-            try? await Task.sleep(for: .seconds(150))
+            try? await Task.sleep(for: self?.heartbeatTimeout ?? .seconds(150))
+            guard !Task.isCancelled else { return }
             self?.gateOnline = false
         }
     }
@@ -306,28 +314,34 @@ extension MQTTManager: CocoaMQTT5Delegate {
 
     nonisolated func mqtt5(_ mqtt5: CocoaMQTT5, didConnectAck ack: CocoaMQTTCONNACKReasonCode, connAckData: MqttDecodeConnAck?) {
         Task { @MainActor [weak self] in
-            guard let self else { return }
-            connectionTimeoutTask?.cancel()
-            connectionTimeoutTask = nil
-            if ack == .success {
-                reconnectAttempt = 0
-                reconnectTask = nil
-                connectionState = .connected
-                statusMessage = isDryRun ? "Connected · DRY RUN" : "Connected"
-                notify(isDryRun ? "Connected (dry run)" : "Connected successfully")
-                mqtt5.subscribe("\(topicPrefix)/status", qos: .qos1)
-                mqtt5.subscribe("\(topicPrefix)/presence", qos: .qos1)
-                mqtt5.subscribe("\(topicPrefix)/responses/#", qos: .qos1)
-            } else {
-                connectionState = .disconnected
-                statusMessage = "Disconnected"
-                let isBadCreds = ack == .badUsernameOrPassword || ack == .notAuthorized
-                connectionError = isBadCreds
-                    ? "Invalid username or password"
-                    : "Connection failed"
-                notify("Connection failed")
-            }
+            self?.handleConnectAck(ack, client: mqtt5)
         }
+    }
+
+    /// MainActor body of the connect-ack delegate; internal so tests can drive it (client nil skips subscribing).
+    func handleConnectAck(_ ack: CocoaMQTTCONNACKReasonCode, client mqtt5: CocoaMQTT5?) {
+        connectionTimeoutTask?.cancel()
+        connectionTimeoutTask = nil
+        if ack == .success {
+            reconnectAttempt = 0
+            reconnectTask = nil
+            connectionState = .connected
+            startHeartbeatWatchdog()
+            statusMessage = isDryRun ? "Connected · DRY RUN" : "Connected"
+            notify(isDryRun ? "Connected (dry run)" : "Connected successfully")
+            mqtt5?.subscribe("\(topicPrefix)/status", qos: .qos1)
+            mqtt5?.subscribe("\(topicPrefix)/presence", qos: .qos1)
+            mqtt5?.subscribe("\(topicPrefix)/responses/#", qos: .qos1)
+        } else {
+            connectionState = .disconnected
+            statusMessage = "Disconnected"
+            let isBadCreds = ack == .badUsernameOrPassword || ack == .notAuthorized
+            connectionError = isBadCreds
+                ? "Invalid username or password"
+                : "Connection failed"
+            notify("Connection failed")
+        }
+
     }
 
     nonisolated func mqtt5(_ mqtt5: CocoaMQTT5, didReceiveMessage message: CocoaMQTT5Message, id: UInt16, publishData: MqttDecodePublish?) {
@@ -336,40 +350,44 @@ extension MQTTManager: CocoaMQTT5Delegate {
         let retained = message.retained
         let corrData = publishData?.correlationData
         Task { @MainActor [weak self] in
-            guard let self else { return }
-            if topic == "\(topicPrefix)/status" {
-                gateStatus = payload
+            self?.handleMessage(topic: topic, payload: payload, retained: retained, correlationData: corrData)
+        }
+    }
+
+    /// MainActor body of the message delegate; internal so tests can drive it directly.
+    func handleMessage(topic: String, payload: String?, retained: Bool, correlationData corrData: [UInt8]?) {
+        if topic == "\(topicPrefix)/status" {
+            gateStatus = payload
+            markGateAlive()
+            return
+        }
+        if topic == "\(topicPrefix)/presence" {
+            guard let payload, let state = GateHelpers.presenceState(from: payload) else { return }
+            switch state {
+            case "online":
+                gatePresence = .online
+                gateOfflineSince = nil
                 markGateAlive()
-                return
+            case "offline":
+                gatePresence = .offline
+                gateOfflineSince = retained ? nil : Date()
+            default: break
             }
-            if topic == "\(topicPrefix)/presence" {
-                guard let payload, let state = GateHelpers.presenceState(from: payload) else { return }
-                switch state {
-                case "online":
-                    gatePresence = .online
-                    gateOfflineSince = nil
-                    markGateAlive()
-                case "offline":
-                    gatePresence = .offline
-                    gateOfflineSince = retained ? nil : Date()
-                default: break
-                }
-                return
-            }
-            guard topic.hasPrefix("\(topicPrefix)/responses/") else { return }
-            guard let payload,
-                  let jsonData = payload.data(using: .utf8),
-                  let json = try? JSONSerialization.jsonObject(with: jsonData) as? [String: Any],
-                  let corrData,
-                  let correlationId = String(bytes: corrData, encoding: .utf8)
-            else { return }
-            let success = (json["status"] as? String) == "success"
-            let pending = pendingCommands.removeValue(forKey: correlationId)
-            if let pending {
-                statusMessage = "\(pending.action.capitalized): \(success ? "Success" : "Failed")"
-                lastCommandResult = CommandResult(action: pending.action, isOutsideView: pending.isOutsideView, success: success)
-                clearSending(for: pending.action)
-            }
+            return
+        }
+        guard topic.hasPrefix("\(topicPrefix)/responses/") else { return }
+        guard let payload,
+              let jsonData = payload.data(using: .utf8),
+              let json = try? JSONSerialization.jsonObject(with: jsonData) as? [String: Any],
+              let corrData,
+              let correlationId = String(bytes: corrData, encoding: .utf8)
+        else { return }
+        let success = (json["status"] as? String) == "success"
+        let pending = pendingCommands.removeValue(forKey: correlationId)
+        if let pending {
+            statusMessage = "\(pending.action.capitalized): \(success ? "Success" : "Failed")"
+            lastCommandResult = CommandResult(action: pending.action, isOutsideView: pending.isOutsideView, success: success)
+            clearSending(for: pending.action)
         }
     }
 
