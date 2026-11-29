@@ -13,22 +13,28 @@ struct GateControlView: View {
         VStack(spacing: 0) {
             // --- HEADER ---
             HStack {
-                HStack(spacing: 6) {
-                    Circle()
-                        .fill(statusDotColor)
-                        .frame(width: 10, height: 10)
-                    Text(mqtt.statusMessage.isEmpty ? " " : mqtt.statusMessage)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                    if mqtt.connectionState == .connected {
+                // Broker status, then gate (Pi) status on its own line: side by side they
+                // truncate on iPhone widths ("Connected · DRY RUN" + "Gate offline since …").
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 6) {
                         Circle()
-                            .fill(indicator.color)
+                            .fill(statusDotColor)
                             .frame(width: 10, height: 10)
-                        Text(indicatorLabel)
+                        Text(mqtt.statusMessage.isEmpty ? " " : mqtt.statusMessage)
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
+                    }
+                    if mqtt.connectionState == .connected {
+                        HStack(spacing: 6) {
+                            Circle()
+                                .fill(indicator.color)
+                                .frame(width: 10, height: 10)
+                            Text(indicatorLabel)
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
                     }
                 }
                 Spacer()
