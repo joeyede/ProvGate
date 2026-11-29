@@ -2,6 +2,8 @@
 
 ## Gate liveness probe (CarPlay / status tile)
 
+**Superseded (done differently):** instead of a `ping` action, gate-remote now publishes retained `<prefix>/presence` (online + Last Will offline) and an immediate heartbeat on connect, and the app arms a 150 s watchdog on connect so a silent gate shows offline. See "Gate indicator" in `CLAUDE.md`. The proposal below is kept for history only; do not implement it.
+
 Currently `gateOnline` starts as `nil` ("Ready") on each new connection and only
 flips to `true` when the first passive heartbeat arrives — up to 60 seconds.
 
