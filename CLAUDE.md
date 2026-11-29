@@ -139,3 +139,10 @@ In dry run all four topics use the `gate/test` prefix (`topicPrefix`), so the ga
 ### Gate indicator
 
 `GateControlView` shows a second dot next to the broker status, only while connected: Gate online / Gate offline (+ "since HH:MM" only for a live transition; a retained offline has no time) / Gate not responding (presence online but no heartbeat for 150 s) / Checking gate… `GateHelpers.gateIndicator(presence:heartbeatOnline:)` combines `MQTTManager.gatePresence` (from `<prefix>/presence`) with `gateOnline` (a heartbeat watchdog, 150 s, `heartbeatTimeout`). The watchdog is armed on CONNECTED, so if neither a heartbeat nor online presence arrives within 150 s of connecting, `gateOnline` becomes false and the gate shows offline. Without presence, heartbeats alone decide. CarPlay uses the same combined indicator (not-responding shows as "Offline", checking as "Ready"). A heartbeat on `<prefix>/status` while presence is `.offline` flips presence back to online. Same rules as the web and Android apps. Presence tests: `GateIndicatorTests` and `GatePresenceHandlingTests` in `ProvGateTests/ProvGateTests.swift`.
+
+## Versions & releases
+
+- **Version (single source):** `MARKETING_VERSION` is set once at the **project** level (Project → Build Settings → Marketing Version); every target (app, GateWidget, tests) inherits it. Bump it there only. App Store Connect rejects new builds for a version that is already approved ("train closed"), so bump it after each App Store release.
+- **Build number:** owned by **Xcode Cloud**, which overrides `CURRENT_PROJECT_VERSION` with its own counter. Both Info.plists use `$(CURRENT_PROJECT_VERSION)`; locally it is just `1`. The old `BuildNumber.txt` + local pre-commit bump hook is retired.
+- **Releasing to TestFlight:** merge to `main`. The Xcode Cloud "Default" workflow archives and uploads; the internal group **Edelfam** receives Xcode Cloud builds automatically.
+- **Export compliance:** `ITSAppUsesNonExemptEncryption = NO` in `ProvGate/Info.plist` (the app only uses Apple's OS-provided encryption: TLS, Keychain), so builds are not held for the encryption question.
