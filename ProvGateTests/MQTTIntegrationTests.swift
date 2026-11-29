@@ -30,6 +30,8 @@ import CocoaMQTTWebSocket
 //   2. The shared app-group keychain (set by running the app once and logging in)
 //
 // If neither yields valid credentials, all integration suites are disabled (skipped).
+// Additionally PROVGATE_RUN_INTEGRATION=1 must be set (scripts/run-tests.sh --with-env does this);
+// without it the suites always skip, so a plain test run never touches the real broker.
 
 private struct IntegrationConfig {
     let username: String
@@ -50,8 +52,12 @@ private func loadIntegrationConfig() -> IntegrationConfig? {
     return IntegrationConfig(username: u, password: p)
 }
 
+/// Integration tests talk to the REAL broker, so they require an explicit opt-in
+/// (PROVGATE_RUN_INTEGRATION=1 in the test process environment) in addition to credentials.
+/// Merely having credentials in the keychain is not enough.
 private func canRunIntegration() -> Bool {
-    loadIntegrationConfig() != nil
+    guard ProcessInfo.processInfo.environment["PROVGATE_RUN_INTEGRATION"] == "1" else { return false }
+    return loadIntegrationConfig() != nil
 }
 
 // MARK: - TestObserver
@@ -320,9 +326,14 @@ struct GateCommandSenderIntegrationTests {
         defer { observer.disconnect() }
         // Don't subscribe to anything — observer is a silent presence.
 
+        // Unique prefix per run: nobody (not even a running gate emulator on gate/test)
+        // subscribes to it, so no reply can arrive.
+        let uniquePrefix = "gate/test/it-\(UUID().uuidString)"
+
         let start = Date()
         do {
-            try await GateCommandSender.sendForTesting(action: "full", store: store, defaults: defaults)
+            try await GateCommandSender.sendForTesting(action: "full", store: store, defaults: defaults,
+                                                       topicPrefixOverride: uniquePrefix)
             Issue.record("Expected .timeout but send succeeded")
         } catch GateCommandError.timeout {
             let elapsed = Date().timeIntervalSince(start)

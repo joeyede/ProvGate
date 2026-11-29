@@ -2,6 +2,8 @@
 
 ## Gate liveness probe (CarPlay / status tile)
 
+**Superseded (done differently):** instead of a `ping` action, gate-remote now publishes retained `<prefix>/presence` (online + Last Will offline) and an immediate heartbeat on connect, and the app arms a 150 s watchdog on connect so a silent gate shows offline. See "Gate indicator" in `CLAUDE.md`. The proposal below is kept for history only; do not implement it.
+
 Currently `gateOnline` starts as `nil` ("Ready") on each new connection and only
 flips to `true` when the first passive heartbeat arrives — up to 60 seconds.
 
@@ -27,6 +29,6 @@ flips to `true` when the first passive heartbeat arrives — up to 60 seconds.
 - A ping that gets no reply within ~5s means the controller is offline; leave
   `gateOnline` as `nil` ("Ready") rather than immediately setting `false` (the
   controller may just be mid-reconnect).
-- The Android emulator (`tools/gate-emulator`) would also need updating to handle
-  the `ping` action on dry-run topics.
+- The gate emulator (gate-remote in emulator mode, `make emulator` in gate-project)
+  would also need to handle the `ping` action on dry-run topics.
 - No physical gate action occurs for `ping` — safe to send on every connect.

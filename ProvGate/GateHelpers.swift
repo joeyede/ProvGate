@@ -1,6 +1,37 @@
 import Foundation
 
+enum GatePresence: Sendable { case unknown, online, offline }
+
+enum GateIndicator: Sendable { case checking, online, notResponding, offline }
+
 enum GateHelpers {
+    // Combines the retained presence state with the heartbeat watchdog.
+    nonisolated static func gateIndicator(presence: GatePresence, heartbeatOnline: Bool?) -> GateIndicator {
+        switch presence {
+        case .offline: return .offline
+        case .online: return heartbeatOnline == false ? .notResponding : .online
+        case .unknown:
+            switch heartbeatOnline {
+            case .some(true): return .online
+            case .some(false): return .offline
+            case .none: return .checking
+            }
+        }
+    }
+
+    // MQTT message-expiry for gate commands. Kept short on purpose: if the gate
+    // is offline/unreachable the broker must drop the command rather than queue
+    // it, otherwise the gate could open long after the user tapped (and forgot).
+    nonisolated static let commandExpirySeconds: UInt32 = 10
+
+    // Extracts "state" from a gate/presence JSON payload.
+    nonisolated static func presenceState(from payload: String) -> String? {
+        guard let data = payload.data(using: .utf8),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        else { return nil }
+        return json["state"] as? String
+    }
+
     // Shared by the main app and the GateWidget extension for keychain + UserDefaults sharing.
     static let appGroup = "group.BitChor.ProvGate"
 

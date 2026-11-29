@@ -4,6 +4,8 @@ Self-contained implementation plan. An implementer should be able to execute thi
 without prior context. Every change names the file, the anchor, and the intended
 behavior. Line numbers are approximate — match on the quoted code, not the number.
 
+> **Status note:** this plan is implemented. `gateOnline` is now `Bool?` (nil until heard from), is also set by online presence, and its 150 s watchdog is armed on connect; the gate indicator also uses retained `<prefix>/presence` (see "Gate indicator" in `CLAUDE.md`). Snippets below show the original design.
+
 ## Background
 
 The CarPlay status tile is the gray top-left panel in
@@ -204,7 +206,7 @@ a minimum visible duration so a fast reply doesn't flash the indicator.
 - Build:
   `xcodebuild -project ProvGate.xcodeproj -scheme ProvGate -destination 'platform=iOS Simulator,name=iPhone 17' build`
   then `bash scripts/run-tests.sh`.
-- Manual: run the Android repo's `tools/gate-emulator` against dry-run topics and
+- Manual: run the gate emulator (`cd ~/proj/gate-project/gate-remote && make emulator`; gate-remote in emulator mode on `gate/test`) against dry-run topics and
   watch the CarPlay simulator show Online + "Sending…" + Success/Failed.
 
 ---

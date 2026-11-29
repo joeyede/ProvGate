@@ -13,14 +13,29 @@ struct GateControlView: View {
         VStack(spacing: 0) {
             // --- HEADER ---
             HStack {
-                HStack(spacing: 6) {
-                    Circle()
-                        .fill(statusDotColor)
-                        .frame(width: 10, height: 10)
-                    Text(mqtt.statusMessage.isEmpty ? " " : mqtt.statusMessage)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
+                // Broker status, then gate (Pi) status on its own line: side by side they
+                // truncate on iPhone widths ("Connected · DRY RUN" + "Gate offline since …").
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 6) {
+                        Circle()
+                            .fill(statusDotColor)
+                            .frame(width: 10, height: 10)
+                        Text(mqtt.statusMessage.isEmpty ? " " : mqtt.statusMessage)
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                    if mqtt.connectionState == .connected {
+                        HStack(spacing: 6) {
+                            Circle()
+                                .fill(indicator.color)
+                                .frame(width: 10, height: 10)
+                            Text(indicatorLabel)
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+                    }
                 }
                 Spacer()
                 Button(action: { mqtt.disconnect() }) {
@@ -158,6 +173,24 @@ struct GateControlView: View {
         }
     }
 
+    private var indicator: GateIndicator {
+        GateHelpers.gateIndicator(presence: mqtt.gatePresence, heartbeatOnline: mqtt.gateOnline)
+    }
+
+    private var indicatorLabel: String {
+        switch indicator {
+        case .online: "Gate online"
+        case .notResponding: "Gate not responding"
+        case .checking: "Checking gate…"
+        case .offline:
+            if let since = mqtt.gateOfflineSince {
+                "Gate offline since \(since.formatted(date: .omitted, time: .shortened))"
+            } else {
+                "Gate offline"
+            }
+        }
+    }
+
     private var statusDotColor: Color {
         switch mqtt.connectionState {
         case .connected:              .green
@@ -166,6 +199,17 @@ struct GateControlView: View {
         }
     }
 
+}
+
+private extension GateIndicator {
+    var color: Color {
+        switch self {
+        case .online: .green
+        case .notResponding: .orange
+        case .checking: .gray
+        case .offline: .red
+        }
+    }
 }
 
 // --- DEBUG SHEET ---
@@ -181,6 +225,9 @@ private struct DebugSheet: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Version \(Bundle.main.appVersion) (\(Bundle.main.buildNumber))")
                     .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                Text("Gate presence: \(String(describing: mqtt.gatePresence))")
+                    .font(.caption)
                     .foregroundStyle(.secondary)
                 if let status = mqtt.gateStatus {
                     Text("Gate: \(status)")

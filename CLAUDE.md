@@ -14,7 +14,7 @@ ProvGate (this repo)  ──MQTT (WSS 8884)──►  HiveMQ Cloud  ──MQTT�
 - The gate-app in gate-project is the React Native/Expo version of the same app. ProvGate replicates its feature set natively.
 - Commands (`pedestrian`, `full`, `left`, `right`) and topic names are identical between both clients — the `gate-remote` backend doesn't distinguish which client sent the command.
 
-There is also an **Android version** of ProvGate (Kotlin/Jetpack Compose) in a separate repo. On this machine it lives at `~/AndroidStudioProjects/ProvGate/` — the path may differ on other systems. It contains a useful Go tool at `tools/gate-emulator/` that emulates `gate-remote` against the dry-run topics (`gate/test/...`), subscribing to `gate/test/control`, sending MQTT5 ACKs back on the response topic, and publishing a heartbeat to `gate/test/status` every minute. Useful for manual end-to-end testing with dry-run mode enabled. See `tools/gate-emulator/emulator.conf.template` for required env vars (`MQTT_BROKER_URL`, `MQTT_USERNAME`, `MQTT_PASSWORD`).
+There is also an **Android version** of ProvGate (Kotlin/Jetpack Compose) in a separate repo. On this machine it lives at `~/AndroidStudioProjects/ProvGate/` — the path may differ on other systems. For manual end-to-end testing with dry-run mode, run the gate emulator, which is gate-remote itself in emulator mode: `cd ~/proj/gate-project/gate-remote && make emulator`. In dry run all traffic (control, responses, status, presence) uses `gate/test`; it publishes retained presence, Last Will and heartbeats and acks commands. Credentials come from the gitignored `gate-remote/.env.emulator` (template `.env.emulator.example`). Without it running the app shows "Gate offline" — immediately if the emulator has run before (its retained offline/Will message stays on the broker), otherwise after the 150 s connect timeout.
 
 ## Build & Run
 
@@ -36,8 +36,8 @@ Dependencies are managed via Swift Package Manager (SPM) and resolved automatica
 Tests live in two targets:
 
 - **`ProvGateTests`** — [Swift Testing](https://developer.apple.com/documentation/testing) (`@Test`/`@Suite`/`#expect`), split into:
-  - **Unit tests** (`ProvGateTests.swift`) — pure logic and state-machine checks (action swap, correlation-ID encoding, keychain round-trips, reconnect backoff, dry-run flag). No network, no credentials.
-  - **Integration tests** (`MQTTIntegrationTests.swift`) — exercise the full MQTT path against the **live HiveMQ broker** using dry-run topics (`gate/test/...`), so the physical gate is never touched. A `MQTTTestObserver` helper subscribes to what the system-under-test publishes and replies on the response topic to simulate `gate-remote`. These suites are gated with `.enabled(if: canRunIntegration())` and are **auto-skipped when no credentials are present**.
+  - **Unit tests** (`ProvGateTests.swift`) — pure logic and state-machine checks (action swap, correlation-ID encoding, keychain round-trips, reconnect backoff, dry-run flag, gate presence/indicator handling). No network, no credentials (they never touch the broker).
+  - **Integration tests** (`MQTTIntegrationTests.swift`) — exercise the full MQTT path against the **live HiveMQ broker** using dry-run topics (`gate/test/...`), so the physical gate is never touched. A `MQTTTestObserver` helper subscribes to what the system-under-test publishes and replies on the response topic to simulate `gate-remote`. These suites are gated with `.enabled(if: canRunIntegration())`, which requires **both** an explicit opt-in (`PROVGATE_RUN_INTEGRATION=1` in the test process environment) **and** credentials. They **skip by default** — having credentials in the keychain is not enough. Tests that assume nobody answers use a unique random topic prefix (`gate/test/it-<uuid>`, via the DEBUG-only `topicPrefixOverride` seam) so a running gate emulator can't reply.
 - **`ProvGateUITests`** — XCUITest UI flows.
 
 ### Run unit tests (no credentials needed)
@@ -54,7 +54,7 @@ xcodebuild test -project ProvGate.xcodeproj -scheme ProvGate \
   -only-testing:ProvGateTests
 ```
 
-Without credentials the integration suites skip themselves and only the unit tests run.
+Without the opt-in the integration suites skip themselves and only the unit tests run.
 
 ### Run a single suite
 
@@ -68,7 +68,7 @@ xcodebuild test -project ProvGate.xcodeproj -scheme ProvGate \
 
 ### Run integration tests (live broker)
 
-Integration tests read `PROVGATE_TEST_USERNAME` / `PROVGATE_TEST_PASSWORD` from the environment. **iOS Simulator test processes do not inherit the parent shell's environment**, and a scheme `<EnvironmentVariable>` with value `$(VAR)` is injected *literally* (the macro never expands) — which silently feeds garbage credentials to the broker. The only reliable channel is the simulator's launchd environment, which `scripts/run-tests.sh --with-env` sets up for you:
+Integration tests read `PROVGATE_TEST_USERNAME` / `PROVGATE_TEST_PASSWORD` from the environment. **iOS Simulator test processes do not inherit the parent shell's environment**, and a scheme `<EnvironmentVariable>` with value `$(VAR)` is injected *literally* (the macro never expands) — which silently feeds garbage credentials to the broker. The only reliable channel is the simulator's launchd environment, which `scripts/run-tests.sh --with-env` sets up for you (it also sets the `PROVGATE_RUN_INTEGRATION=1` opt-in, and refuses to run while the gate emulator is up):
 
 ```bash
 bash scripts/run-tests.sh --with-env
@@ -129,6 +129,13 @@ App-target coverage is ~87% with all targets run; the MQTT/logic layer (`MQTTMan
 
 | Topic | Direction | Purpose |
 |-------|-----------|---------|
-| `gate/control` | publish | Gate command JSON `{"action":"<cmd>"}` |
-| `gate/status` | subscribe | Gate status updates |
-| `gate/responses/#` | subscribe | Command acknowledgements (matched via correlation ID) |
+| `gate/control` | publish | Gate command JSON `{"action":"full\|pedestrian\|left\|right"}` with MQTT5 response topic `gate/responses/<clientID>` + correlation data; message expiry 10 s (`GateHelpers.commandExpirySeconds`) so a command is dropped rather than queued and the gate can't move long after a tap |
+| `gate/status` | subscribe | Liveness heartbeat `{"hb":"<RFC3339>"}` every minute, not retained, plus one right after gate-remote connects |
+| `gate/presence` | subscribe | Retained `{"state":"online","since":...,"version":...}` on every gate-remote (re)connect; retained Last Will `{"state":"offline"}` published by the broker about 1.5x the 20 s keepalive after the Pi drops (clean shutdown publishes offline explicitly) |
+| `gate/responses/#` | subscribe | Command acknowledgements `{"status":"success\|failed","action":...,"error"?}` (matched via correlation ID) |
+
+In dry run all four topics use the `gate/test` prefix (`topicPrefix`), so the gate-remote emulator must be running (see Testing / the Android note above).
+
+### Gate indicator
+
+`GateControlView` shows a second dot next to the broker status, only while connected: Gate online / Gate offline (+ "since HH:MM" only for a live transition; a retained offline has no time) / Gate not responding (presence online but no heartbeat for 150 s) / Checking gate… `GateHelpers.gateIndicator(presence:heartbeatOnline:)` combines `MQTTManager.gatePresence` (from `<prefix>/presence`) with `gateOnline` (a heartbeat watchdog, 150 s, `heartbeatTimeout`). The watchdog is armed on CONNECTED, so if neither a heartbeat nor online presence arrives within 150 s of connecting, `gateOnline` becomes false and the gate shows offline. Without presence, heartbeats alone decide. CarPlay uses the same combined indicator (not-responding shows as "Offline", checking as "Ready"). A heartbeat on `<prefix>/status` while presence is `.offline` flips presence back to online. Same rules as the web and Android apps. Presence tests: `GateIndicatorTests` and `GatePresenceHandlingTests` in `ProvGateTests/ProvGateTests.swift`.

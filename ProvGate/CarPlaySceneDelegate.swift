@@ -70,7 +70,7 @@ class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegate {
         // Row 1: status panel + Pedestrian + Full Open
         let row1 = CPListImageRowItem(text: nil, elements: [
             CPListImageRowItemRowElement(
-                image: Self.statusImage(online: mqtt.gateOnline, sendingAction: sendingAction,
+                image: Self.statusImage(indicator: GateHelpers.gateIndicator(presence: mqtt.gatePresence, heartbeatOnline: mqtt.gateOnline), sendingAction: sendingAction,
                                         lastResult: mqtt.lastCommandResult, specs: specs),
                 title: nil, subtitle: nil),
             buttonEl(0),
@@ -175,7 +175,7 @@ class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegate {
     }
 
     // Left-column info panel: in-flight command > last result > liveness.
-    private static func statusImage(online: Bool?, sendingAction: String?,
+    private static func statusImage(indicator: GateIndicator, sendingAction: String?,
                                     lastResult: MQTTManager.CommandResult?,
                                     specs: [(title: String, symbol: String, action: String, prominent: Bool)]) -> UIImage {
         let s = CPListImageRowItemRowElement.maximumImageSize
@@ -202,10 +202,14 @@ class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegate {
                 bodyColor = result.success ? .systemGreen : .systemRed
             } else {
                 heading   = "Gate"
-                switch online {
-                case true:  body = "Online";  bodyColor = .label
-                case false: body = "Offline"; bodyColor = .label
-                case nil:   body = "Ready";   bodyColor = .label
+                // Same combined rules as the phone. CarPlay keeps its two-word look:
+                // "not responding" shows as Offline (never claim Online when the phone wouldn't),
+                // "checking" keeps the existing neutral "Ready".
+                bodyColor = .label
+                switch indicator {
+                case .online:                body = "Online"
+                case .offline, .notResponding: body = "Offline"
+                case .checking:              body = "Ready"
                 }
             }
 
@@ -266,6 +270,7 @@ class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegate {
             _ = mqtt.connectionState
             _ = mqtt.sendingAction
             _ = mqtt.gateOnline
+            _ = mqtt.gatePresence
             _ = mqtt.lastCommandResult
             _ = mqtt.isOutsideView
         } onChange: { [weak self] in

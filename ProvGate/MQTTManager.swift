@@ -22,6 +22,8 @@ final class MQTTManager: NSObject {
     private(set) var notificationMessage: String? = nil
     private(set) var gateStatus: String? = nil
     private(set) var gateOnline: Bool? = nil
+    private(set) var gatePresence: GatePresence = .unknown
+    private(set) var gateOfflineSince: Date? = nil
     struct CommandResult { let action: String; let isOutsideView: Bool; let success: Bool }
     private(set) var lastCommandResult: CommandResult? = nil
 
@@ -33,6 +35,8 @@ final class MQTTManager: NSObject {
     @ObservationIgnored private var reconnectTask: Task<Void, Never>?
     @ObservationIgnored private var heartbeatWatchdog: Task<Void, Never>?
     @ObservationIgnored private var sendingStartedAt: Date?
+    /// Heartbeat watchdog timeout; internal so tests can shorten it.
+    @ObservationIgnored var heartbeatTimeout: Duration = .seconds(150)
     private static let minSendingDisplaySeconds = 0.7
     private(set) var reconnectAttempt = 0
     static let maxReconnectAttempts = 5
@@ -57,7 +61,17 @@ final class MQTTManager: NSObject {
     }
     #endif
 
-    private var topicPrefix: String { GateHelpers.topicPrefix(isDryRun: isDryRun) }
+    #if DEBUG
+    /// Tests only: forces a unique topic prefix so a running gate emulator can't answer.
+    @ObservationIgnored var topicPrefixOverride: String?
+    #endif
+
+    private var topicPrefix: String {
+        #if DEBUG
+        if let topicPrefixOverride { return topicPrefixOverride }
+        #endif
+        return GateHelpers.topicPrefix(isDryRun: isDryRun)
+    }
 
     // MARK: - Public interface
 
@@ -120,7 +134,7 @@ final class MQTTManager: NSObject {
               let payloadString = String(data: payload, encoding: .utf8) else { return }
         let msg = CocoaMQTT5Message(topic: "\(topicPrefix)/control", string: payloadString, qos: .qos1)
         let props = MqttPublishProperties()
-        props.messageExpiryInterval = 60
+        props.messageExpiryInterval = GateHelpers.commandExpirySeconds
         props.responseTopic = "\(topicPrefix)/responses/\(mqtt.clientID)"
         props.correlationData = GateHelpers.encodeCorrelationId(correlationId)
 
@@ -211,12 +225,29 @@ final class MQTTManager: NSObject {
         }
     }
 
+    private func markGateAlive() {
+        gateOnline = true
+        startHeartbeatWatchdog()
+    }
+
+    /// (Re)arms the watchdog that flips gateOnline to false if nothing arrives within heartbeatTimeout.
+    private func startHeartbeatWatchdog() {
+        heartbeatWatchdog?.cancel()
+        heartbeatWatchdog = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: self?.heartbeatTimeout ?? .seconds(150))
+            guard !Task.isCancelled else { return }
+            self?.gateOnline = false
+        }
+    }
+
     private func teardown() {
         connectionTimeoutTask?.cancel()
         connectionTimeoutTask = nil
         heartbeatWatchdog?.cancel()
         heartbeatWatchdog = nil
         gateOnline = nil
+        gatePresence = .unknown
+        gateOfflineSince = nil
         client?.disconnect()
         client = nil
         pendingCommands.removeAll()
@@ -293,59 +324,89 @@ extension MQTTManager: CocoaMQTT5Delegate {
 
     nonisolated func mqtt5(_ mqtt5: CocoaMQTT5, didConnectAck ack: CocoaMQTTCONNACKReasonCode, connAckData: MqttDecodeConnAck?) {
         Task { @MainActor [weak self] in
-            guard let self else { return }
-            connectionTimeoutTask?.cancel()
-            connectionTimeoutTask = nil
-            if ack == .success {
-                reconnectAttempt = 0
-                reconnectTask = nil
-                connectionState = .connected
-                statusMessage = isDryRun ? "Connected · DRY RUN" : "Connected"
-                notify(isDryRun ? "Connected (dry run)" : "Connected successfully")
-                mqtt5.subscribe("\(topicPrefix)/status", qos: .qos1)
-                mqtt5.subscribe("\(topicPrefix)/responses/#", qos: .qos1)
-            } else {
-                connectionState = .disconnected
-                statusMessage = "Disconnected"
-                let isBadCreds = ack == .badUsernameOrPassword || ack == .notAuthorized
-                connectionError = isBadCreds
-                    ? "Invalid username or password"
-                    : "Connection failed"
-                notify("Connection failed")
-            }
+            self?.handleConnectAck(ack, client: mqtt5)
         }
+    }
+
+    /// MainActor body of the connect-ack delegate; internal so tests can drive it.
+    /// A nil client (test seam) skips both the staleness guard and subscribing; a non-nil
+    /// client that is not the current one is a late CONNACK from a torn-down client and is ignored.
+    func handleConnectAck(_ ack: CocoaMQTTCONNACKReasonCode, client mqtt5: CocoaMQTT5?) {
+        if let mqtt5, mqtt5 !== client { return }
+        connectionTimeoutTask?.cancel()
+        connectionTimeoutTask = nil
+        if ack == .success {
+            reconnectAttempt = 0
+            reconnectTask = nil
+            connectionState = .connected
+            startHeartbeatWatchdog()
+            statusMessage = isDryRun ? "Connected · DRY RUN" : "Connected"
+            notify(isDryRun ? "Connected (dry run)" : "Connected successfully")
+            mqtt5?.subscribe("\(topicPrefix)/status", qos: .qos1)
+            mqtt5?.subscribe("\(topicPrefix)/presence", qos: .qos1)
+            mqtt5?.subscribe("\(topicPrefix)/responses/#", qos: .qos1)
+        } else {
+            connectionState = .disconnected
+            statusMessage = "Disconnected"
+            let isBadCreds = ack == .badUsernameOrPassword || ack == .notAuthorized
+            connectionError = isBadCreds
+                ? "Invalid username or password"
+                : "Connection failed"
+            notify("Connection failed")
+        }
+
     }
 
     nonisolated func mqtt5(_ mqtt5: CocoaMQTT5, didReceiveMessage message: CocoaMQTT5Message, id: UInt16, publishData: MqttDecodePublish?) {
         let topic = message.topic
         let payload = message.string
+        let retained = message.retained
         let corrData = publishData?.correlationData
         Task { @MainActor [weak self] in
-            guard let self else { return }
-            if topic == "\(topicPrefix)/status" {
-                gateStatus = payload
-                gateOnline = true
-                heartbeatWatchdog?.cancel()
-                heartbeatWatchdog = Task { @MainActor [weak self] in
-                    try? await Task.sleep(for: .seconds(150))
-                    self?.gateOnline = false
-                }
-                return
+            self?.handleMessage(topic: topic, payload: payload, retained: retained, correlationData: corrData)
+        }
+    }
+
+    /// MainActor body of the message delegate; internal so tests can drive it directly.
+    func handleMessage(topic: String, payload: String?, retained: Bool, correlationData corrData: [UInt8]?) {
+        if topic == "\(topicPrefix)/status" {
+            gateStatus = payload
+            // A heartbeat proves the gate is alive even if a stale/lost-ordering
+            // offline presence (e.g. a Last Will) left us stuck on .offline.
+            if gatePresence == .offline {
+                gatePresence = .online
+                gateOfflineSince = nil
             }
-            guard topic.hasPrefix("\(topicPrefix)/responses/") else { return }
-            guard let payload,
-                  let jsonData = payload.data(using: .utf8),
-                  let json = try? JSONSerialization.jsonObject(with: jsonData) as? [String: Any],
-                  let corrData,
-                  let correlationId = String(bytes: corrData, encoding: .utf8)
-            else { return }
-            let success = (json["status"] as? String) == "success"
-            let pending = pendingCommands.removeValue(forKey: correlationId)
-            if let pending {
-                statusMessage = "\(pending.action.capitalized): \(success ? "Success" : "Failed")"
-                lastCommandResult = CommandResult(action: pending.action, isOutsideView: pending.isOutsideView, success: success)
-                clearSending(for: pending.action)
+            markGateAlive()
+            return
+        }
+        if topic == "\(topicPrefix)/presence" {
+            guard let payload, let state = GateHelpers.presenceState(from: payload) else { return }
+            switch state {
+            case "online":
+                gatePresence = .online
+                gateOfflineSince = nil
+                markGateAlive()
+            case "offline":
+                gatePresence = .offline
+                gateOfflineSince = retained ? nil : Date()
+            default: break
             }
+            return
+        }
+        guard topic.hasPrefix("\(topicPrefix)/responses/") else { return }
+        guard let payload,
+              let jsonData = payload.data(using: .utf8),
+              let json = try? JSONSerialization.jsonObject(with: jsonData) as? [String: Any],
+              let corrData,
+              let correlationId = String(bytes: corrData, encoding: .utf8)
+        else { return }
+        let success = (json["status"] as? String) == "success"
+        let pending = pendingCommands.removeValue(forKey: correlationId)
+        if let pending {
+            statusMessage = "\(pending.action.capitalized): \(success ? "Success" : "Failed")"
+            lastCommandResult = CommandResult(action: pending.action, isOutsideView: pending.isOutsideView, success: success)
+            clearSending(for: pending.action)
         }
     }
 
@@ -359,6 +420,8 @@ extension MQTTManager: CocoaMQTT5Delegate {
             heartbeatWatchdog?.cancel()
             heartbeatWatchdog = nil
             gateOnline = nil
+            gatePresence = .unknown
+            gateOfflineSince = nil
             scheduleReconnect()
         }
     }

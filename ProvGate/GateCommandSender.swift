@@ -33,9 +33,12 @@ final class GateCommandSender: NSObject, @unchecked Sendable {
     }
 
     #if DEBUG
-    init(store: CredentialsStore, defaults: UserDefaults?) {
+    private var topicPrefixOverride: String?
+
+    init(store: CredentialsStore, defaults: UserDefaults?, topicPrefixOverride: String? = nil) {
         self.store = store
         self.defaults = defaults
+        self.topicPrefixOverride = topicPrefixOverride
         super.init()
     }
     #endif
@@ -62,8 +65,9 @@ final class GateCommandSender: NSObject, @unchecked Sendable {
 
     #if DEBUG
     /// Test entry point — lets integration tests inject an isolated credential store and dry-run flag.
-    static func sendForTesting(action: String, store: CredentialsStore, defaults: UserDefaults?) async throws {
-        let sender = GateCommandSender(store: store, defaults: defaults)
+    static func sendForTesting(action: String, store: CredentialsStore, defaults: UserDefaults?,
+                               topicPrefixOverride: String? = nil) async throws {
+        let sender = GateCommandSender(store: store, defaults: defaults, topicPrefixOverride: topicPrefixOverride)
         try await sender.perform(action: action)
     }
     #endif
@@ -76,6 +80,9 @@ final class GateCommandSender: NSObject, @unchecked Sendable {
             throw GateCommandError.noCredentials
         }
         topicPrefix = GateHelpers.topicPrefix(isDryRun: defaults?.bool(forKey: "provgate.isDryRun") ?? false)
+        #if DEBUG
+        if let topicPrefixOverride { topicPrefix = topicPrefixOverride }
+        #endif
 
         // Register defer before connecting so disconnect runs even on timeout.
         defer { client?.disconnect() }
@@ -170,7 +177,7 @@ final class GateCommandSender: NSObject, @unchecked Sendable {
         }
         let msg = CocoaMQTT5Message(topic: "\(topicPrefix)/control", string: str, qos: .qos1)
         let props = MqttPublishProperties()
-        props.messageExpiryInterval = 60
+        props.messageExpiryInterval = GateHelpers.commandExpirySeconds
         props.responseTopic = "\(topicPrefix)/responses/\(clientID)"
         props.correlationData = GateHelpers.encodeCorrelationId(correlationId)
         mqtt.publish(msg, DUP: false, retained: false, properties: props)
