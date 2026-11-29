@@ -19,6 +19,11 @@ enum GateHelpers {
         }
     }
 
+    // MQTT message-expiry for gate commands. Kept short on purpose: if the gate
+    // is offline/unreachable the broker must drop the command rather than queue
+    // it, otherwise the gate could open long after the user tapped (and forgot).
+    nonisolated static let commandExpirySeconds: UInt32 = 10
+
     // Extracts "state" from a gate/presence JSON payload.
     nonisolated static func presenceState(from payload: String) -> String? {
         guard let data = payload.data(using: .utf8),

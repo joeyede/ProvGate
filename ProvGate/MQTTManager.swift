@@ -61,7 +61,17 @@ final class MQTTManager: NSObject {
     }
     #endif
 
-    private var topicPrefix: String { GateHelpers.topicPrefix(isDryRun: isDryRun) }
+    #if DEBUG
+    /// Tests only: forces a unique topic prefix so a running gate emulator can't answer.
+    @ObservationIgnored var topicPrefixOverride: String?
+    #endif
+
+    private var topicPrefix: String {
+        #if DEBUG
+        if let topicPrefixOverride { return topicPrefixOverride }
+        #endif
+        return GateHelpers.topicPrefix(isDryRun: isDryRun)
+    }
 
     // MARK: - Public interface
 
@@ -124,7 +134,7 @@ final class MQTTManager: NSObject {
               let payloadString = String(data: payload, encoding: .utf8) else { return }
         let msg = CocoaMQTT5Message(topic: "\(topicPrefix)/control", string: payloadString, qos: .qos1)
         let props = MqttPublishProperties()
-        props.messageExpiryInterval = 60
+        props.messageExpiryInterval = GateHelpers.commandExpirySeconds
         props.responseTopic = "\(topicPrefix)/responses/\(mqtt.clientID)"
         props.correlationData = GateHelpers.encodeCorrelationId(correlationId)
 
@@ -318,8 +328,11 @@ extension MQTTManager: CocoaMQTT5Delegate {
         }
     }
 
-    /// MainActor body of the connect-ack delegate; internal so tests can drive it (client nil skips subscribing).
+    /// MainActor body of the connect-ack delegate; internal so tests can drive it.
+    /// A nil client (test seam) skips both the staleness guard and subscribing; a non-nil
+    /// client that is not the current one is a late CONNACK from a torn-down client and is ignored.
     func handleConnectAck(_ ack: CocoaMQTTCONNACKReasonCode, client mqtt5: CocoaMQTT5?) {
+        if let mqtt5, mqtt5 !== client { return }
         connectionTimeoutTask?.cancel()
         connectionTimeoutTask = nil
         if ack == .success {
@@ -358,6 +371,12 @@ extension MQTTManager: CocoaMQTT5Delegate {
     func handleMessage(topic: String, payload: String?, retained: Bool, correlationData corrData: [UInt8]?) {
         if topic == "\(topicPrefix)/status" {
             gateStatus = payload
+            // A heartbeat proves the gate is alive even if a stale/lost-ordering
+            // offline presence (e.g. a Last Will) left us stuck on .offline.
+            if gatePresence == .offline {
+                gatePresence = .online
+                gateOfflineSince = nil
+            }
             markGateAlive()
             return
         }

@@ -481,11 +481,13 @@ struct GatePresenceHandlingTests {
 
     @Test func heartbeatRefreshKeepsGateOnline() async throws {
         let m = makeManager()
-        m.heartbeatTimeout = .milliseconds(300)
+        // Timeline (ms): first expiry would be 800; refresh at 400 pushes it to 1200;
+        // checked at 1000 -> 200 ms margin on both sides.
+        m.heartbeatTimeout = .milliseconds(800)
         presence(m, "online")
-        try await Task.sleep(for: .milliseconds(150))
+        try await Task.sleep(for: .milliseconds(400))
         presence(m, "online")   // re-arms watchdog
-        try await Task.sleep(for: .milliseconds(200))
+        try await Task.sleep(for: .milliseconds(600))
         #expect(m.gateOnline == true)
     }
 
@@ -512,11 +514,45 @@ struct GatePresenceHandlingTests {
 
     @Test func presenceAfterConnectRestartsWatchdog() async throws {
         let m = makeManager()
-        m.heartbeatTimeout = .milliseconds(300)
+        m.heartbeatTimeout = .milliseconds(800)
         m.handleConnectAck(.success, client: nil)
-        try await Task.sleep(for: .milliseconds(150))
+        try await Task.sleep(for: .milliseconds(400))
         presence(m, "online")
-        try await Task.sleep(for: .milliseconds(200))
+        try await Task.sleep(for: .milliseconds(600))
         #expect(m.gateOnline == true)
+    }
+
+    // Finding 2: a heartbeat must recover a stuck .offline presence.
+    @Test func heartbeatRecoversOfflinePresence() {
+        let m = makeManager()
+        presence(m, "offline")
+        #expect(m.gatePresence == .offline)
+        #expect(m.gateOfflineSince != nil)
+        presence(m, "{\"ok\":true}", topic: "gate/status")
+        #expect(m.gatePresence == .online)
+        #expect(m.gateOfflineSince == nil)
+        #expect(m.gateOnline == true)
+        #expect(GateHelpers.gateIndicator(presence: m.gatePresence, heartbeatOnline: m.gateOnline) == .online)
+    }
+
+    @Test func heartbeatDoesNotChangeUnknownPresence() {
+        let m = makeManager()
+        presence(m, "{\"ok\":true}", topic: "gate/status")
+        #expect(m.gatePresence == .unknown)
+        #expect(m.gateOnline == true)
+    }
+
+    // Finding 9: a late CONNACK from a torn-down client must be ignored.
+    @Test func staleConnectAckIsIgnored() {
+        let m = makeManager()
+        let stale = CocoaMQTT5(clientID: "stale", host: "localhost", port: 1)
+        m.handleConnectAck(.success, client: stale)   // m.client is nil, so this client is stale
+        #expect(m.connectionState == .disconnected)
+        #expect(m.gateOnline == nil)
+    }
+
+    // Finding 1: commands must expire quickly at the broker.
+    @Test func commandExpiryIsShort() {
+        #expect(GateHelpers.commandExpirySeconds == 10)
     }
 }

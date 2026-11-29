@@ -2,8 +2,8 @@
 # Run the full ProvGateTests suite (unit + integration). [ci-test v3]
 #
 # Usage:
-#   bash scripts/run-tests.sh              # unit tests only; integration suites auto-skip
-#   bash scripts/run-tests.sh --with-env   # also run integration suites against the live broker
+#   bash scripts/run-tests.sh              # unit tests only; integration suites skip (no opt-in)
+#   bash scripts/run-tests.sh --with-env   # sets PROVGATE_RUN_INTEGRATION=1 + creds; runs integration suites against the live broker
 #
 # Integration credentials:
 #   The integration suites read PROVGATE_TEST_USERNAME / PROVGATE_TEST_PASSWORD from the
@@ -43,6 +43,11 @@ if [[ "${1:-}" == "--with-env" ]]; then
     xcrun simctl bootstatus "$SIM_REF" -b >/dev/null 2>&1 || xcrun simctl boot "$SIM_REF" 2>/dev/null || true
     xcrun simctl spawn booted launchctl setenv PROVGATE_TEST_USERNAME "${PROVGATE_TEST_USERNAME:-}"
     xcrun simctl spawn booted launchctl setenv PROVGATE_TEST_PASSWORD "${PROVGATE_TEST_PASSWORD:-}"
+    # Explicit opt-in: integration suites hit the REAL broker and only run when this is "1".
+    xcrun simctl spawn booted launchctl setenv PROVGATE_RUN_INTEGRATION 1
+else
+    # Default run must never hit the broker: clear any opt-in left over from a previous --with-env run.
+    xcrun simctl spawn booted launchctl unsetenv PROVGATE_RUN_INTEGRATION >/dev/null 2>&1 || true
 fi
 
 # Run xcodebuild, stream filtered progress, and propagate xcodebuild's exit code.
@@ -55,7 +60,7 @@ LOG=$(mktemp /tmp/xcodebuild-XXXXXX)
 # during the silent SPM package-download phase (can take 1–2 min on cold runners).
 ( secs=0; while true; do sleep 15; secs=$((secs+15)); printf '  … still waiting (%ds)\n' $secs; done ) &
 HEARTBEAT_PID=$!
-trap 'kill "$HEARTBEAT_PID" 2>/dev/null || true; wait "$HEARTBEAT_PID" 2>/dev/null || true; rm -f "$LOG"' EXIT
+trap 'xcrun simctl spawn booted launchctl unsetenv PROVGATE_RUN_INTEGRATION >/dev/null 2>&1 || true; kill "$HEARTBEAT_PID" 2>/dev/null || true; wait "$HEARTBEAT_PID" 2>/dev/null || true; rm -f "$LOG"' EXIT
 
 echo "Launching xcodebuild…"
 set +e
