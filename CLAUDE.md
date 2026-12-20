@@ -7,7 +7,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ProvGate is a native Swift/SwiftUI iOS replacement for the `gate-app` component in `/Users/joeyedelstein/proj/gate-project`. That repo contains the full IoT system:
 
 ```
-ProvGate (this repo)  ──MQTT (WSS 8884)──►  HiveMQ Cloud  ──MQTT──►  gate-remote (RPi)  ──GPIO──►  physical remote
+ProvGate (this repo)  ──MQTT (WSS 8084)──►  EMQX Cloud  ──MQTT──►  gate-remote (RPi)  ──GPIO──►  physical remote
 ```
 
 - **gate-remote** (`gate-project/gate-remote/`) — Go service on a Raspberry Pi W; maps MQTT commands to GPIO pins (GPIO17/24/27/22) that simulate button presses on the physical gate remote. Deployed as a systemd service.
@@ -29,7 +29,7 @@ For running tests, see [Testing](#testing) below.
 
 Dependencies are managed via Swift Package Manager (SPM) and resolved automatically on build.
 
-`ProvGate/Config.swift` holds the HiveMQ Cloud host and port. It is committed (the host is not a secret — it ships inside the App Store binary; the real secret is the per-user MQTT username/password, which lives only in the Keychain at runtime). No setup step is needed before building.
+`ProvGate/Config.swift` holds the EMQX Cloud broker host and port. It is committed (the host is not a secret — it ships inside the App Store binary; the real secret is the per-user MQTT username/password, which lives only in the Keychain at runtime). No setup step is needed before building.
 
 ## Testing
 
@@ -37,7 +37,7 @@ Tests live in two targets:
 
 - **`ProvGateTests`** — [Swift Testing](https://developer.apple.com/documentation/testing) (`@Test`/`@Suite`/`#expect`), split into:
   - **Unit tests** (`ProvGateTests.swift`) — pure logic and state-machine checks (action swap, correlation-ID encoding, keychain round-trips, reconnect backoff, dry-run flag, gate presence/indicator handling). No network, no credentials (they never touch the broker).
-  - **Integration tests** (`MQTTIntegrationTests.swift`) — exercise the full MQTT path against the **live HiveMQ broker** using dry-run topics (`gate/test/...`), so the physical gate is never touched. A `MQTTTestObserver` helper subscribes to what the system-under-test publishes and replies on the response topic to simulate `gate-remote`. These suites are gated with `.enabled(if: canRunIntegration())`, which requires **both** an explicit opt-in (`PROVGATE_RUN_INTEGRATION=1` in the test process environment) **and** credentials. They **skip by default** — having credentials in the keychain is not enough. Tests that assume nobody answers use a unique random topic prefix (`gate/test/it-<uuid>`, via the DEBUG-only `topicPrefixOverride` seam) so a running gate emulator can't reply.
+  - **Integration tests** (`MQTTIntegrationTests.swift`) — exercise the full MQTT path against the **live EMQX broker** using dry-run topics (`gate/test/...`), so the physical gate is never touched. A `MQTTTestObserver` helper subscribes to what the system-under-test publishes and replies on the response topic to simulate `gate-remote`. These suites are gated with `.enabled(if: canRunIntegration())`, which requires **both** an explicit opt-in (`PROVGATE_RUN_INTEGRATION=1` in the test process environment) **and** credentials. They **skip by default** — having credentials in the keychain is not enough. Tests that assume nobody answers use a unique random topic prefix (`gate/test/it-<uuid>`, via the DEBUG-only `topicPrefixOverride` seam) so a running gate emulator can't reply.
 - **`ProvGateUITests`** — XCUITest UI flows.
 
 ### Run unit tests (no credentials needed)
@@ -99,7 +99,7 @@ App-target coverage is ~87% with all targets run; the MQTT/logic layer (`MQTTMan
 
 **State machine** (`ConnectionState`): `initializing → connecting → connected | disconnected`; a dropped connection cycles through `reconnecting` before retrying. `ContentView` switches between `ConnectingView`, `LoginView`, and `GateControlView` based on this state.
 
-**MQTT connection**: Connects to HiveMQ Cloud over WebSocket + TLS (port 8884). On app launch, `startup()` checks `CredentialsStore`; if `rememberMe` is set it immediately starts connecting. `handleAppBecameActive()` re-connects on foreground if credentials are saved but state is `.disconnected`.
+**MQTT connection**: Connects to EMQX Cloud over WebSocket + TLS (port 8084, path `/mqtt`). On app launch, `startup()` checks `CredentialsStore`; if `rememberMe` is set it immediately starts connecting. `handleAppBecameActive()` re-connects on foreground if credentials are saved but state is `.disconnected`.
 
 **Gate commands**: `sendCommand(_:)` publishes JSON to `gate/control`. Left/right actions are swapped when `isOutsideView = true` (outside perspective). Each command gets a UUID correlation ID embedded in MQTT5 publish properties (`responseTopic` + `correlationData`). Responses arrive on `gate/responses/<clientID>` and are matched back via `pendingCommands`.
 

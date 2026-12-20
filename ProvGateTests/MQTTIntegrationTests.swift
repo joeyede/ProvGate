@@ -6,7 +6,7 @@ import CocoaMQTTWebSocket
 
 // MARK: - Integration test infrastructure
 //
-// These tests exercise the full MQTT path against the real HiveMQ Cloud broker
+// These tests exercise the full MQTT path against the real EMQX Cloud broker
 // using dry run topics (gate/test/...). The physical gate is never touched because
 // the gate-remote service only subscribes to gate/control, not gate/test/control.
 //
