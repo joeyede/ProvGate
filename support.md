@@ -13,7 +13,7 @@ For help or questions, email: joey.edelstein@gmail.com
 
 **Gate doesn't respond to commands**
 - Ensure the gate-remote device is powered on and connected
-- Check that your HiveMQ broker credentials are correct
+- Check that your MQTT broker credentials are correct
 
 **Siri / Shortcuts not working**
 - Open ProvGate and make sure you are logged in
