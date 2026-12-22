@@ -143,6 +143,7 @@ In dry run all four topics use the `gate/test` prefix (`topicPrefix`), so the ga
 ## Versions & releases
 
 - **Version (single source):** `MARKETING_VERSION` is set once at the **project** level (Project → Build Settings → Marketing Version); every target (app, GateWidget, tests) inherits it. Bump it there only. App Store Connect rejects new builds for a version that is already approved ("train closed"), so bump it after each App Store release.
+- **Synced with Android:** `MARKETING_VERSION` must always equal the Android app's `appVersion` (`gradle.properties` in the Android repo, `~/AndroidStudioProjects/ProvGate/`), which becomes its `versionName`. When either app's version changes, bump the other to the same number. Build numbers are not shared.
 - **Build number:** owned by **Xcode Cloud**, which overrides `CURRENT_PROJECT_VERSION` with its own counter. Both Info.plists use `$(CURRENT_PROJECT_VERSION)`; locally it is just `1`. The old `BuildNumber.txt` + local pre-commit bump hook is retired.
 - **Releasing to TestFlight:** merge to `main`. The Xcode Cloud "Default" workflow archives and uploads; the internal group **Edelfam** receives Xcode Cloud builds automatically.
 - **Export compliance:** `ITSAppUsesNonExemptEncryption = NO` in `ProvGate/Info.plist` (the app only uses Apple's OS-provided encryption: TLS, Keychain), so builds are not held for the encryption question.
