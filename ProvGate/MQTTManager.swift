@@ -37,6 +37,8 @@ final class MQTTManager: NSObject {
     @ObservationIgnored private var sendingStartedAt: Date?
     /// Heartbeat watchdog timeout; internal so tests can shorten it.
     @ObservationIgnored var heartbeatTimeout: Duration = .seconds(150)
+    /// Called when the saved login was confirmed by the broker, or was removed.
+    @ObservationIgnored var onSavedLoginChanged: (() -> Void)?
     private static let minSendingDisplaySeconds = 0.7
     private(set) var reconnectAttempt = 0
     static let maxReconnectAttempts = 5
@@ -106,6 +108,7 @@ final class MQTTManager: NSObject {
         cancelReconnect()
         teardown()
         store.clear()
+        onSavedLoginChanged?()
         connectionState = .disconnected
         statusMessage = "Disconnected"
         connectionError = nil
@@ -345,6 +348,7 @@ extension MQTTManager: CocoaMQTT5Delegate {
             mqtt5?.subscribe("\(topicPrefix)/status", qos: .qos1)
             mqtt5?.subscribe("\(topicPrefix)/presence", qos: .qos1)
             mqtt5?.subscribe("\(topicPrefix)/responses/#", qos: .qos1)
+            onSavedLoginChanged?()
         } else {
             connectionState = .disconnected
             statusMessage = "Disconnected"
