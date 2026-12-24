@@ -1,7 +1,7 @@
 # Apple Watch app: handoff to Claude Code
 
-State on 24 Dec 2026. Branch `apple-watch`, pushed to GitHub but not merged. It also carries the 1.3.1 version bump,
-which is on local `main` but not on `origin/main`. The relay is deployed in dry-run mode only (step 3).
+State on 24 Dec 2026. Branch `apple-watch`, being merged for TestFlight (step 8). It also carries the 1.3.1 version bump,
+which is on local `main` but not on `origin/main`. **The relay accepts real commands** since 24 Dec (step 7).
 
 **This repo is public.** Keep account details and unrelated project names out of this file.
 
@@ -82,8 +82,13 @@ Relay API, settings and deploy commands are in `relay/README.md`.
    A real watch is still needed afterwards, for its own network connection.
 6. **Test the login paths:** automatic from the phone, "Use iPhone login", typed on the watch,
    a wrong password, and logging out on the watch and reopening the app (it must stay logged out).
-7. **Go live only when Joey says so.** Dry run is off only when both are changed: `DRY_RUN_ONLY=false` on the relay,
-   and the Dry run switch in the watch app's Settings. Debug builds start with that switch on.
+7. **Relay live since 24 Dec, on Joey's instruction:** `DRY_RUN_ONLY=false`. Commands marked as dry run still go only to
+   `gate/test`. The watch's Dry run switch now decides: on by default in Debug builds, **off in TestFlight builds**.
+   To lock it again: `gcloud run services update provgate-relay --project provgate-relay-1b259e --region europe-west3
+   --update-env-vars DRY_RUN_ONLY=true`
+8. **TestFlight, on Joey's instruction (24 Dec):** merge `apple-watch` to `main`; Xcode Cloud then builds and uploads.
+   Not yet tested when this was started: a real watch, a real gate command from the watch, "Use iPhone login" with the
+   new exchange, logout and a wrong password.
 
 ## Ask Joey before
 
