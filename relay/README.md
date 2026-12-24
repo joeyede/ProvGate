@@ -14,6 +14,14 @@ and disconnects. It stores no credentials and never logs them.
 
 ## Deploy to Cloud Run
 
+The live project is `provgate-relay-1b259e`. A new project first needs the Run, Cloud Build and Artifact Registry
+APIs enabled, and the build account needs this role (allow a minute for it to take effect):
+
+```bash
+gcloud projects add-iam-policy-binding YOUR_PROJECT_ID \
+  --member serviceAccount:PROJECT_NUMBER-compute@developer.gserviceaccount.com --role roles/run.builder
+```
+
 From the repo root, with the `gcloud` CLI signed in and billing enabled. Start in dry-run mode:
 
 ```bash
@@ -68,7 +76,7 @@ After 5 failed logins an address is locked out for 15 minutes.
 |---|---|
 | `PORT` | `8080` (Cloud Run sets it) |
 | `BROKER_URL` | the EMQX broker the apps use |
-| `DRY_RUN_ONLY` | `false`. When `true`, real commands are refused |
+| `DRY_RUN_ONLY` | `true`: real commands are refused. They are allowed only when this is explicitly `false` |
 
 The caller's address is taken from the last `X-Forwarded-For` entry, so don't expose the
 relay directly to the internet without Cloud Run or another reverse proxy in front.

@@ -23,15 +23,10 @@ const defaultBrokerURL = "wss://k6106699.aka.eu-central-1.emqxsl.com:8084/mqtt"
 func main() {
 	log := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 
-	dryRunOnly := false
-	if v := os.Getenv("DRY_RUN_ONLY"); v != "" {
-		b, err := strconv.ParseBool(v)
-		if err != nil {
-			// Fail closed: a typo here must not silently allow real gate commands.
-			log.Error("DRY_RUN_ONLY must be true or false")
-			os.Exit(1)
-		}
-		dryRunOnly = b
+	dryRunOnly, err := parseDryRunOnly(os.Getenv("DRY_RUN_ONLY"))
+	if err != nil {
+		log.Error(err.Error())
+		os.Exit(1)
 	}
 
 	broker := &Broker{URL: envOr("BROKER_URL", defaultBrokerURL)}
@@ -61,6 +56,19 @@ func main() {
 		log.Error("server stopped", "error", err)
 		os.Exit(1)
 	}
+}
+
+// parseDryRunOnly fails closed: real gate commands are allowed only when the
+// setting is explicitly false. Missing means dry run only; a typo is an error.
+func parseDryRunOnly(v string) (bool, error) {
+	if v == "" {
+		return true, nil
+	}
+	b, err := strconv.ParseBool(v)
+	if err != nil {
+		return true, errors.New("DRY_RUN_ONLY must be true or false")
+	}
+	return b, nil
 }
 
 func envOr(key, fallback string) string {
