@@ -123,7 +123,7 @@ App-target coverage is ~87% with all targets run; the MQTT/logic layer (`MQTTMan
 
 `ProvGateWatch/` is an independent watchOS app embedded in the iOS app. watchOS blocks WebSockets for ordinary apps (Apple TN3135) and **the simulator doesn't enforce it**, so the watch must never use CocoaMQTT or `URLSessionWebSocketTask`. It makes HTTPS calls to `relay/`, a Go service on Cloud Run that does the MQTT part (see `relay/README.md`).
 
-- **Login:** `WatchLoginSender` (iOS) shares the login saved with "Remember me" over WatchConnectivity; `PhoneLoginReceiver` (watch) receives it. The watch keeps its own Keychain copy. Logging out on the phone does not log the watch out, and after logging out on the watch the phone login is only used again on request.
+- **Login:** `WatchLoginSender` (iOS) announces over WatchConnectivity that a login was saved with "Remember me"; `PhoneLoginReceiver` (watch) then asks for it and gets it in a direct reply. **Never put the login in an application context:** WatchConnectivity saves that in a file outside the Keychain. It carries only `CredentialsStore.revision()`, a random ID that changes with the login. The watch keeps its own Keychain copy. Logging out on the phone does not log the watch out, and after logging out on the watch the phone login is only used again on request.
 - **Relay address:** `ProvGateWatch/WatchConfig.swift`. While it is empty the watch shows "Relay address not set".
 - **Dry run:** the watch has its own switch, independent of the phone's. Debug builds start with it on.
 - **Never retry a command** in the watch app or the relay: a second one could move the gate twice. "No reply" means the outcome is unknown.

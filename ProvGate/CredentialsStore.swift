@@ -13,6 +13,7 @@ final class CredentialsStore {
     private let defaults: UserDefaults
     private let usernameAccount = "username"
     private let passwordAccount = "password"
+    private let revisionAccount = "revision"
     private var rememberMeKey: String { "\(service).remember_me" }
 
     init(service: String = "ProvGate.MQTT", keychainAccessGroup: String? = nil, userDefaultsSuite: String? = nil) {
@@ -24,6 +25,10 @@ final class CredentialsStore {
     // Only call with rememberMe: true. For the rememberMe=false case call clear() directly.
     func save(username: String, password: String, rememberMe: Bool) {
         precondition(rememberMe, "save() called with rememberMe=false; call clear() instead")
+        let previous = load()
+        if previous.username != username || previous.password != password {
+            deleteKeychain(account: revisionAccount)
+        }
         defaults.set(true, forKey: rememberMeKey)
         setKeychain(account: usernameAccount, value: username)
         setKeychain(account: passwordAccount, value: password)
@@ -38,10 +43,20 @@ final class CredentialsStore {
         )
     }
 
+    /// Random ID of the saved login. It changes whenever the login changes and says nothing about it,
+    /// so it can be shared where the login itself must not be.
+    func revision() -> String {
+        if let saved = getKeychain(account: revisionAccount) { return saved }
+        let new = UUID().uuidString
+        setKeychain(account: revisionAccount, value: new)
+        return new
+    }
+
     func clear() {
         defaults.removeObject(forKey: rememberMeKey)
         deleteKeychain(account: usernameAccount)
         deleteKeychain(account: passwordAccount)
+        deleteKeychain(account: revisionAccount)
     }
 
     private func baseQuery(account: String) -> [String: Any] {

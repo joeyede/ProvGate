@@ -13,13 +13,6 @@ final class WatchGateModel {
         let text: String
     }
 
-    /// When to take the login from the iPhone without being asked.
-    private enum PhoneLogin: String {
-        case always    // normal
-        case newOnly   // the last one was rejected: wait for a different one
-        case never     // the user logged out on the watch
-    }
-
     private(set) var isLoggedIn = false
     private(set) var isBusy = false
     private(set) var loginError: String?
@@ -43,12 +36,14 @@ final class WatchGateModel {
         static let outside = "provgate.watch.isOutsideView"
         static let dryRun = "provgate.watch.isDryRun"
         static let phoneLogin = "provgate.watch.phoneLogin"
+        static let handledRevision = "provgate.watch.handledRevision"
     }
 
     @ObservationIgnored private let store: CredentialsStore
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let relay: RelayClient
     @ObservationIgnored private let phone = PhoneLoginReceiver()
+    @ObservationIgnored private var isAskingPhone = false
 
     init(store: CredentialsStore = CredentialsStore(service: "ProvGate.Watch"),
          defaults: UserDefaults = .standard,
@@ -70,36 +65,51 @@ final class WatchGateModel {
         return WatchLogin(username: saved.username, password: saved.password)
     }
 
-    private var phoneLogin: PhoneLogin {
-        get { defaults.string(forKey: Key.phoneLogin).flatMap(PhoneLogin.init(rawValue:)) ?? .always }
+    private var phoneLogin: PhoneLoginPolicy {
+        get { defaults.string(forKey: Key.phoneLogin).flatMap(PhoneLoginPolicy.init(rawValue:)) ?? .always }
         set { defaults.set(newValue.rawValue, forKey: Key.phoneLogin) }
+    }
+
+    /// The phone's announcement that was current when the watch last got a login.
+    private var handledRevision: String? {
+        get { defaults.string(forKey: Key.handledRevision) }
+        set { defaults.set(newValue, forKey: Key.handledRevision) }
     }
 
     // MARK: - Lifecycle
 
     func start() {
-        phone.onLogin = { [weak self] login, isNew in self?.phoneSent(login, isNew: isNew) }
+        phone.onChange = { [weak self] in Task { await self?.takePhoneLoginIfOffered() } }
         phone.activate()
     }
 
     func becameActive() async {
+        await takePhoneLoginIfOffered()
         if isLoggedIn { await refresh() }
     }
 
     // MARK: - Login
 
-    private func phoneSent(_ login: WatchLogin, isNew: Bool) {
-        switch phoneLogin {
-        case .never: return
-        case .newOnly where !isNew: return
-        default: break
+    /// Asks the phone for its login if it announced one the watch should take.
+    /// If the phone is out of reach, the next change or app opening tries again.
+    private func takePhoneLoginIfOffered() async {
+        guard !isAskingPhone, !isBusy, shouldAskPhone else { return }
+        isAskingPhone = true
+        defer { isAskingPhone = false }
+        let revision = phone.offeredRevision
+        guard case .login(let login) = await phone.requestLogin() else { return }
+        // The user may have logged in or out on the watch while the phone was answering.
+        guard !isBusy, shouldAskPhone else { return }
+        guard login != savedLogin else {
+            handledRevision = revision
+            return
         }
-        // A login remembered from an earlier delivery only fills a gap. It must not
-        // replace one typed on the watch since then.
-        guard isNew || !isLoggedIn else { return }
-        guard login != savedLogin else { return }
-        accept(login)
-        Task { await refresh() }
+        accept(login, revision: revision)
+        await refresh()
+    }
+
+    private var shouldAskPhone: Bool {
+        phoneLogin.shouldAsk(offered: phone.offeredRevision, handled: handledRevision, isLoggedIn: isLoggedIn)
     }
 
     /// "Use iPhone login" button.
@@ -108,11 +118,14 @@ final class WatchGateModel {
         isBusy = true
         loginError = nil
         defer { isBusy = false }
-        guard let login = await phone.requestLogin() else {
+        switch await phone.requestLogin() {
+        case .login(let login):
+            await verify(login)
+        case .noLogin:
             loginError = "Log in to ProvGate on your iPhone with Remember me on, then try again"
-            return
+        case .unreachable:
+            loginError = "Can't reach your iPhone. Keep it nearby with ProvGate installed, then try again"
         }
-        await verify(login)
     }
 
     func logIn(username: String, password: String) async {
@@ -130,13 +143,14 @@ final class WatchGateModel {
         do {
             gate = try await relay.status(login: login, dryRun: isDryRun)
             statusError = nil
-            accept(login)
+            accept(login, revision: phone.offeredRevision)
         } catch {
             loginError = Self.text(for: error)
         }
     }
 
-    private func accept(_ login: WatchLogin) {
+    private func accept(_ login: WatchLogin, revision: String?) {
+        handledRevision = revision
         store.save(username: login.username, password: login.password, rememberMe: true)
         phoneLogin = .always
         loginError = nil
@@ -148,7 +162,7 @@ final class WatchGateModel {
         loginError = nil
     }
 
-    private func forgetLogin(phoneLogin policy: PhoneLogin) {
+    private func forgetLogin(phoneLogin policy: PhoneLoginPolicy) {
         store.clear()
         phoneLogin = policy
         isLoggedIn = false
