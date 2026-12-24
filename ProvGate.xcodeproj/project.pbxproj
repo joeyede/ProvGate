@@ -18,6 +18,10 @@
 		D967A40E579541BE8B93510E /* GateIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = 21B49DC41163452E99090B69 /* GateIntents.swift */; };
 		EA4F79C59F0A4405A217F177 /* CredentialsStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 64158B1AF00F46BEAD49EAE8 /* CredentialsStore.swift */; };
 		FF0282AE72094147BEAECA44 /* GateWidget.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = A702ECC60EDC40ED8CB8CE89 /* GateWidget.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		A7C40000000000000000000E /* GateHelpers.swift in Sources */ = {isa = PBXBuildFile; fileRef = 98C8AA864884402DB2E4DD18 /* GateHelpers.swift */; };
+		A7C40000000000000000000F /* CredentialsStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 64158B1AF00F46BEAD49EAE8 /* CredentialsStore.swift */; };
+		A7C400000000000000000010 /* WatchLogin.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7C40000000000000000000D /* WatchLogin.swift */; };
+		A7C400000000000000000011 /* ProvGateWatch.app in Embed Watch Content */ = {isa = PBXBuildFile; fileRef = A7C400000000000000000002 /* ProvGateWatch.app */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -42,6 +46,13 @@
 			remoteGlobalIDString = 5E65439A2EA040219B8786EE;
 			remoteInfo = GateWidget;
 		};
+		A7C40000000000000000000C /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 7F9B351F2FA6AA0B009699B0 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = A7C400000000000000000001;
+			remoteInfo = ProvGateWatch;
+		};
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -54,6 +65,17 @@
 				FF0282AE72094147BEAECA44 /* GateWidget.appex in Embed App Extensions */,
 			);
 			name = "Embed App Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A7C40000000000000000000A /* Embed Watch Content */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "$(CONTENTS_FOLDER_PATH)/Watch";
+			dstSubfolderSpec = 16;
+			files = (
+				A7C400000000000000000011 /* ProvGateWatch.app in Embed Watch Content */,
+			);
+			name = "Embed Watch Content";
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXCopyFilesBuildPhase section */
@@ -69,6 +91,8 @@
 		7F9B35402FA6AA0C009699B0 /* ProvGateUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = ProvGateUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		98C8AA864884402DB2E4DD18 /* GateHelpers.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = GateHelpers.swift; path = ProvGate/GateHelpers.swift; sourceTree = "<group>"; };
 		A702ECC60EDC40ED8CB8CE89 /* GateWidget.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = GateWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		A7C400000000000000000002 /* ProvGateWatch.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = ProvGateWatch.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		A7C40000000000000000000D /* WatchLogin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = WatchLogin.swift; path = ProvGate/WatchLogin.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -115,6 +139,11 @@
 			path = GateWidget;
 			sourceTree = "<group>";
 		};
+		A7C400000000000000000003 /* ProvGateWatch */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = ProvGateWatch;
+			sourceTree = "<group>";
+		};
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -150,6 +179,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		A7C400000000000000000005 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -162,6 +198,7 @@
 				6B7DBE02D93B412A8126D5FD /* Config.swift */,
 				98C8AA864884402DB2E4DD18 /* GateHelpers.swift */,
 				3D8AC5CBF8A847E08C30DEE5 /* GateMessages.swift */,
+				A7C40000000000000000000D /* WatchLogin.swift */,
 			);
 			name = "Recovered References";
 			sourceTree = "<group>";
@@ -173,6 +210,7 @@
 				7F9B35392FA6AA0C009699B0 /* ProvGateTests */,
 				7F9B35432FA6AA0C009699B0 /* ProvGateUITests */,
 				A9BC29FF64DC45EBB3A16436 /* GateWidget */,
+				A7C400000000000000000003 /* ProvGateWatch */,
 				7F9B35282FA6AA0B009699B0 /* Products */,
 				7F268A1E2FAA93E000095C39 /* Recovered References */,
 			);
@@ -185,6 +223,7 @@
 				7F9B35362FA6AA0C009699B0 /* ProvGateTests.xctest */,
 				7F9B35402FA6AA0C009699B0 /* ProvGateUITests.xctest */,
 				A702ECC60EDC40ED8CB8CE89 /* GateWidget.appex */,
+				A7C400000000000000000002 /* ProvGateWatch.app */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -224,11 +263,13 @@
 				7F9B35242FA6AA0B009699B0 /* Frameworks */,
 				7F9B35252FA6AA0B009699B0 /* Resources */,
 				0CAD94775DA046D288B120B0 /* Embed App Extensions */,
+				A7C40000000000000000000A /* Embed Watch Content */,
 			);
 			buildRules = (
 			);
 			dependencies = (
 				F4F941F4F49C46A0BC7F9295 /* PBXTargetDependency */,
+				A7C40000000000000000000B /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
 				7F9B35292FA6AA0B009699B0 /* ProvGate */,
@@ -288,6 +329,28 @@
 			productReference = 7F9B35402FA6AA0C009699B0 /* ProvGateUITests.xctest */;
 			productType = "com.apple.product-type.bundle.ui-testing";
 		};
+		A7C400000000000000000001 /* ProvGateWatch */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A7C400000000000000000007 /* Build configuration list for PBXNativeTarget "ProvGateWatch" */;
+			buildPhases = (
+				A7C400000000000000000004 /* Sources */,
+				A7C400000000000000000005 /* Frameworks */,
+				A7C400000000000000000006 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				A7C400000000000000000003 /* ProvGateWatch */,
+			);
+			name = ProvGateWatch;
+			packageProductDependencies = (
+			);
+			productName = ProvGateWatch;
+			productReference = A7C400000000000000000002 /* ProvGateWatch.app */;
+			productType = "com.apple.product-type.application";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -299,6 +362,9 @@
 				LastUpgradeCheck = 2640;
 				TargetAttributes = {
 					5E65439A2EA040219B8786EE = {
+						CreatedOnToolsVersion = 26.4.1;
+					};
+					A7C400000000000000000001 = {
 						CreatedOnToolsVersion = 26.4.1;
 					};
 					7F9B35262FA6AA0B009699B0 = {
@@ -335,6 +401,7 @@
 				7F9B35352FA6AA0C009699B0 /* ProvGateTests */,
 				7F9B353F2FA6AA0C009699B0 /* ProvGateUITests */,
 				5E65439A2EA040219B8786EE /* GateWidget */,
+				A7C400000000000000000001 /* ProvGateWatch */,
 			);
 		};
 /* End PBXProject section */
@@ -362,6 +429,13 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		B0967B4B375641F39595F735 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A7C400000000000000000006 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -405,6 +479,16 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		A7C400000000000000000004 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A7C40000000000000000000E /* GateHelpers.swift in Sources */,
+				A7C40000000000000000000F /* CredentialsStore.swift in Sources */,
+				A7C400000000000000000010 /* WatchLogin.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -422,6 +506,11 @@
 			isa = PBXTargetDependency;
 			target = 5E65439A2EA040219B8786EE /* GateWidget */;
 			targetProxy = A2A3BB992DA54213B2332FB1 /* PBXContainerItemProxy */;
+		};
+		A7C40000000000000000000B /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = A7C400000000000000000001 /* ProvGateWatch */;
+			targetProxy = A7C40000000000000000000C /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -486,7 +575,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CURRENT_PROJECT_VERSION = 1;
-				MARKETING_VERSION = 1.3.0;
+				MARKETING_VERSION = 1.3.1;
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
 				CLANG_ANALYZER_NONNULL = YES;
@@ -551,7 +640,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CURRENT_PROJECT_VERSION = 1;
-				MARKETING_VERSION = 1.3.0;
+				MARKETING_VERSION = 1.3.1;
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
 				CLANG_ANALYZER_NONNULL = YES;
@@ -747,6 +836,72 @@
 			};
 			name = Release;
 		};
+		A7C400000000000000000008 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_IDENTITY = "Apple Development";
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = PGB43S2497;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = ProvGate;
+				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown";
+				INFOPLIST_KEY_WKCompanionAppBundleIdentifier = BitChor.ProvGate;
+				INFOPLIST_KEY_WKRunsIndependentlyOfCompanionApp = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = BitChor.ProvGate.watchkitapp;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = watchos;
+				SKIP_INSTALL = YES;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 4;
+				WATCHOS_DEPLOYMENT_TARGET = 10.0;
+			};
+			name = Debug;
+		};
+		A7C400000000000000000009 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_IDENTITY = "Apple Development";
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = PGB43S2497;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = ProvGate;
+				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown";
+				INFOPLIST_KEY_WKCompanionAppBundleIdentifier = BitChor.ProvGate;
+				INFOPLIST_KEY_WKRunsIndependentlyOfCompanionApp = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = BitChor.ProvGate.watchkitapp;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = watchos;
+				SKIP_INSTALL = YES;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 4;
+				WATCHOS_DEPLOYMENT_TARGET = 10.0;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -791,6 +946,15 @@
 			buildConfigurations = (
 				157BC7495B154E459B11EAA9 /* Debug */,
 				146FABE246E74BA2A4D4DC0E /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		A7C400000000000000000007 /* Build configuration list for PBXNativeTarget "ProvGateWatch" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A7C400000000000000000008 /* Debug */,
+				A7C400000000000000000009 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

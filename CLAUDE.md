@@ -119,6 +119,19 @@ App-target coverage is ~87% with all targets run; the MQTT/logic layer (`MQTTMan
 | `ProvGateTests/MQTTIntegrationTests.swift` | `MQTTTestObserver` helper + live-broker integration suites (credential-gated) |
 | `scripts/run-tests.sh` | Test runner; `--with-env` injects broker creds into the simulator for integration tests |
 
+## Apple Watch app
+
+`ProvGateWatch/` is an independent watchOS app embedded in the iOS app. watchOS blocks WebSockets for ordinary apps (Apple TN3135) and **the simulator doesn't enforce it**, so the watch must never use CocoaMQTT or `URLSessionWebSocketTask`. It makes HTTPS calls to `relay/`, a Go service on Cloud Run that does the MQTT part (see `relay/README.md`).
+
+- **Login:** `WatchLoginSender` (iOS) announces over WatchConnectivity that a login was saved with "Remember me"; `PhoneLoginReceiver` (watch) then asks for it and gets it in a direct reply. **Never put the login in an application context:** WatchConnectivity saves that in a file outside the Keychain. It carries only `CredentialsStore.revision()`, a random ID that changes with the login. The watch keeps its own Keychain copy. Logging out on the phone does not log the watch out, and after logging out on the watch the phone login is only used again on request.
+- **Relay address:** `ProvGateWatch/WatchConfig.swift`. While it is empty the watch shows "Relay address not set".
+- **Dry run:** the watch has its own switch, independent of the phone's. Debug builds start with it on.
+- **Never retry a command** in the watch app or the relay: a second one could move the gate twice. "No reply" means the outcome is unknown.
+- **Shared files:** `GateHelpers`, `CredentialsStore` and `WatchLogin` are compiled into the watch target through explicit file references, like the widget's.
+- Building the ProvGate scheme also builds the watch app, so Xcode needs the watchOS platform installed.
+
+Relay tests: `cd relay && go test ./...` (own broker, never touches EMQX).
+
 ## Dependencies (SPM)
 
 - **CocoaMQTT 2.2.4** — MQTT5 client (`CocoaMQTT5`, `CocoaMQTT5Delegate`)

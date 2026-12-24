@@ -2,6 +2,7 @@ import UIKit
 
 class AppDelegate: NSObject, UIApplicationDelegate {
     let mqtt = MQTTManager()
+    private let watchLogin = WatchLoginSender()
 
     // UIApplication.shared.delegate is SwiftUI's internal wrapper in iOS 26+,
     // so CarPlaySceneDelegate can't cast it. Stash ourselves here instead.
@@ -13,6 +14,8 @@ class AppDelegate: NSObject, UIApplicationDelegate {
     ) -> Bool {
         AppDelegate.current = self
         QuickActions.register(on: application)
+        mqtt.onSavedLoginChanged = { [watchLogin] in watchLogin.push() }
+        watchLogin.activate()
         return true
     }
 
