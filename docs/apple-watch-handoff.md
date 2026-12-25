@@ -109,7 +109,7 @@ Relay API, settings and deploy commands are in `relay/README.md`.
    A code review and a security review were done on 25 Dec; fixes are still to be agreed with Joey.
    PR #16 (merged 25 Dec, `797224e`) stops CI uploading raw test result bundles. CI's live-broker tests now use a
    login limited to the dry-run topics, and pass.
-   **Fixes in PR #17 (branch `watch-fixes`), 25 Dec. The app part isn't merged or tried on a real watch yet.** 87 app tests in the run
+   **Fixes in PR #17 (branch `watch-fixes`), 25 Dec. Merged 25 Dec as `13e12c6`; the Xcode Cloud build passed. Joey tested TestFlight build 30 on 25 Dec: it looks good.** 87 app tests in the run
    (13 new, for the watch app's logic) and all relay tests with `-race` pass; the watch app builds.
    - Watch: a phone login is checked before it replaces the watch's own; a late rejection no longer deletes a newer login;
      "no reply" stays until dismissed; Left and Right show inside or outside; an offline gate shows as offline; logout closes
@@ -139,5 +139,6 @@ Relay API, settings and deploy commands are in `relay/README.md`.
 - Left uncommitted on purpose: `.claude/`, `xcshareddata/xcodecloud/` and `xcschememanagement.plist`.
   They were not part of this work.
 - Optional: complications or a Smart Stack widget, and Siri on the watch. Not started, not requested.
+- **Wear OS version (25 Dec 2026):** written in the Android repo (PR #15 there, merged 25 Dec as `678372b`), using this relay. It builds and its unit tests pass. On a Wear OS 5.1 emulator (`Wear_OS_Large_Round`), the screens fit the round display, login works, and a dry-run Pedestrian press reached the gate emulator. It is now paired with the `Pixel_9_Pro` emulator; the Wear OS app only opens there through `adb shell am start -n com.google.android.wearable.app/.EmulatorActivity`, after `adb forward tcp:5601 tcp:5601` on the phone. Joey tested the login steps there, and six dry-run presses (all four buttons, then Left and Right from outside) each arrived once and correctly swapped. A wrong password shows its error. Dry run and Log out are behind Settings, as on the Apple Watch. Published to internal testing on 25 Dec: phone 1.3.1 (43) and watch 1.3.1 (1000044), with the fixes from a code and a security review. Watch build 1000042 can send a command late on a poor connection: don't use it. Joey reports it works on a real Wear OS watch, installed from the internal testing track (25 Dec). Which buttons and modes were tried there isn't recorded.
 
 This file is temporary. Delete it once the watch app ships.
