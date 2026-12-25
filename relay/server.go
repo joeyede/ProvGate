@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"regexp"
 	"strconv"
 	"time"
 )
@@ -14,7 +15,7 @@ const maxSessions = 10 // concurrent broker logins
 
 // Gate is what the HTTP layer needs from the broker.
 type Gate interface {
-	Command(ctx context.Context, user, pass, action string, dryRun bool) (gateReply, error)
+	Command(ctx context.Context, user, pass string, press Press) (gateReply, error)
 	Presence(ctx context.Context, user, pass string, dryRun bool) (string, error)
 }
 
@@ -62,11 +63,17 @@ func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// A press ID ends up in an MQTT topic, so it must not contain "/", "+" or "#".
+var pressID = regexp.MustCompile(`^[A-Za-z0-9-]{16,64}$`)
+
 func (s *Server) command(w http.ResponseWriter, r *http.Request) {
+	received := time.Now()
 	var body struct {
 		Action string `json:"action"`
 		// A pointer so that leaving it out is an error, never a real command.
 		DryRun *bool `json:"dryRun"`
+		// Optional: the first watch version (1.3.1) doesn't send one.
+		ID string `json:"id"`
 	}
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<10))
 	dec.DisallowUnknownFields()
@@ -80,13 +87,17 @@ func (s *Server) command(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "bad_request", "unknown action")
 		return
 	}
+	if body.ID != "" && !pressID.MatchString(body.ID) {
+		writeError(w, http.StatusBadRequest, "bad_request", "invalid id")
+		return
+	}
 	if s.dryRunOnly && !*body.DryRun {
 		writeError(w, http.StatusForbidden, "dry_run_only", "this relay only accepts dry-run commands")
 		return
 	}
 
 	s.withLogin(w, r, func(ctx context.Context, user, pass string) error {
-		reply, err := s.gate.Command(ctx, user, pass, body.Action, *body.DryRun)
+		reply, err := s.gate.Command(ctx, user, pass, Press{Action: body.Action, DryRun: *body.DryRun, ID: body.ID, Received: received})
 		if err != nil {
 			return err
 		}

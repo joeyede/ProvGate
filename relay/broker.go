@@ -32,14 +32,26 @@ const (
 
 	// Same as GateHelpers.commandExpirySeconds in the iOS app: a command the gate
 	// can't take now must be dropped, so the gate never moves long after a tap.
-	commandExpirySeconds uint32 = 10
+	// Counted from when the request reached the relay, so it includes the broker login.
+	commandLifetime = 10 * time.Second
 )
+
+// Press is one button press.
+type Press struct {
+	Action string
+	DryRun bool
+	// ID comes from the watch, one per tap. gate-remote ignores a press whose ID it has
+	// just seen, so a request that arrives twice moves the gate once. Empty: a random one.
+	ID       string
+	Received time.Time
+}
 
 // Broker opens a fresh, short-lived MQTT session for each operation.
 type Broker struct {
 	URL string
 
 	// Overridable in tests; zero means the defaults above.
+	CommandLifetime time.Duration
 	ReplyTimeout    time.Duration
 	PresenceTimeout time.Duration
 }
@@ -58,9 +70,13 @@ func topicPrefix(dryRun bool) string {
 
 // Command publishes one gate command and waits for gate-remote to acknowledge it.
 // It never retries: a second publish could move the gate twice.
-func (b *Broker) Command(ctx context.Context, user, pass, action string, dryRun bool) (gateReply, error) {
-	prefix := topicPrefix(dryRun)
-	correlation := []byte(randomHex(16))
+func (b *Broker) Command(ctx context.Context, user, pass string, press Press) (gateReply, error) {
+	prefix := topicPrefix(press.DryRun)
+	id := press.ID
+	if id == "" {
+		id = randomHex(16)
+	}
+	correlation := []byte(id)
 	replies := make(chan gateReply, 1)
 
 	s, err := b.connect(ctx, user, pass, func(p *paho.Publish) {
@@ -82,13 +98,14 @@ func (b *Broker) Command(ctx context.Context, user, pass, action string, dryRun 
 	defer s.close()
 
 	// Subscribe before publishing so the reply can't be missed.
-	replyTopic := prefix + "/responses/" + s.clientID
+	// gate-remote recognises a repeat by reply topic and correlation data together, so
+	// both must depend only on the press ID.
+	replyTopic := prefix + "/responses/gate_watch_" + id
 	if err := s.subscribe(ctx, replyTopic); err != nil {
 		return gateReply{}, err
 	}
 
-	payload, _ := json.Marshal(map[string]string{"action": action})
-	expiry := commandExpirySeconds
+	payload, _ := json.Marshal(map[string]string{"action": press.Action})
 	wait, cancel := context.WithTimeout(ctx, orDefault(b.ReplyTimeout, replyTimeout))
 	defer cancel()
 
@@ -96,6 +113,12 @@ func (b *Broker) Command(ctx context.Context, user, pass, action string, dryRun 
 	if ctx.Err() != nil {
 		return gateReply{}, ErrUnreachable
 	}
+	// MQTT counts whole seconds; rounding down keeps the total within the limit.
+	left := orDefault(b.CommandLifetime, commandLifetime) - time.Since(press.Received)
+	if left < time.Second {
+		return gateReply{}, fmt.Errorf("%w: too slow, command dropped", ErrUnreachable)
+	}
+	expiry := uint32(left / time.Second)
 	ack, err := s.client.Publish(wait, &paho.Publish{
 		Topic:   prefix + "/control",
 		QoS:     1,
@@ -114,17 +137,20 @@ func (b *Broker) Command(ctx context.Context, user, pass, action string, dryRun 
 			return gateReply{}, fmt.Errorf("%w: publish refused (0x%02x)", ErrUnreachable, ack.ReasonCode)
 		}
 	}
-	if err != nil {
-		// Written but not acknowledged: we can't tell whether the gate got it.
-		return gateReply{}, ErrNoReply
+	if err == nil {
+		select {
+		case r := <-replies:
+			return r, nil
+		case <-wait.Done():
+		case <-s.client.Done():
+		}
 	}
-
+	// No acknowledgement, no answer in time, or the connection dropped. The gate's
+	// answer may still have made it here first.
 	select {
 	case r := <-replies:
 		return r, nil
-	case <-wait.Done():
-		return gateReply{}, ErrNoReply
-	case <-s.client.Done():
+	default:
 		return gateReply{}, ErrNoReply
 	}
 }
@@ -166,9 +192,8 @@ func (b *Broker) Presence(ctx context.Context, user, pass string, dryRun bool) (
 }
 
 type session struct {
-	client   *paho.Client
-	clientID string
-	cancel   context.CancelFunc
+	client *paho.Client
+	cancel context.CancelFunc
 }
 
 func (b *Broker) connect(ctx context.Context, user, pass string, onMessage func(*paho.Publish)) (*session, error) {
@@ -217,7 +242,7 @@ func (b *Broker) connect(ctx context.Context, user, pass string, onMessage func(
 		}
 		return nil, fmt.Errorf("%w: connect refused", ErrUnreachable)
 	}
-	return &session{client: client, clientID: id, cancel: cancel}, nil
+	return &session{client: client, cancel: cancel}, nil
 }
 
 func (s *session) subscribe(ctx context.Context, topic string) error {

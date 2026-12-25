@@ -1,7 +1,7 @@
 # Apple Watch app: handoff to Claude Code
 
-State on 24 Dec 2026. Branch `apple-watch`, being merged for TestFlight (step 8). It also carries the 1.3.1 version bump,
-which is on local `main` but not on `origin/main`. **The relay accepts real commands** since 24 Dec (step 7).
+State on 25 Dec 2026. Version 1.3.1 is on `main` (PR #15) and in TestFlight; fixes are on branch
+`watch-fixes` (step 8). **The relay accepts real commands** since 24 Dec (step 7).
 
 **This repo is public.** Keep account details and unrelated project names out of this file.
 
@@ -38,8 +38,8 @@ Relay API, settings and deploy commands are in `relay/README.md`.
 
 | Part | Checked (24 Dec 2026) | Not checked |
 |---|---|---|
-| Relay | 13 Go tests pass with `-race` against a local MQTT 5 broker; `go vet` clean. Running on Cloud Run; EMQX login and dry-run Pedestrian and Full work end to end with the emulator | The real `gate-remote` |
-| Watch and iPhone Swift | Both compile with no source changes (Xcode 27.2): simulator Debug, and unsigned Release for devices. Watch app opens to its login screen in the watchOS 27.2 simulator | Signing, a real watch, passing the login from phone to watch, watch to relay |
+| Relay | 13 Go tests pass with `-race` against a local MQTT 5 broker; `go vet` clean. Running on Cloud Run; EMQX login and dry-run Pedestrian and Full work end to end with the emulator | - |
+| Watch and iPhone Swift | Both compile with no source changes (Xcode 27.2): simulator Debug, and signed Release with App Store export (25 Dec). Watch app opens to its login screen in the watchOS 27.2 simulator | See the untested list in step 8 |
 | `project.pbxproj` | Builds from the command line; watch app is embedded in the iPhone app, both 1.3.1 | Xcode Cloud and GitHub CI |
 | Unit tests, including `WatchLoginTests` | 66 passed, 0 failed (after the login change) | 8 live-broker integration tests, skipped by default |
 
@@ -86,9 +86,43 @@ Relay API, settings and deploy commands are in `relay/README.md`.
    `gate/test`. The watch's Dry run switch now decides: on by default in Debug builds, **off in TestFlight builds**.
    To lock it again: `gcloud run services update provgate-relay --project provgate-relay-1b259e --region europe-west3
    --update-env-vars DRY_RUN_ONLY=true`
-8. **TestFlight, on Joey's instruction (24 Dec):** merge `apple-watch` to `main`; Xcode Cloud then builds and uploads.
-   Not yet tested when this was started: a real watch, a real gate command from the watch, "Use iPhone login" with the
-   new exchange, logout and a wrong password.
+8. **TestFlight, on Joey's instruction (24 Dec): installed and working on Joey's watch.** Merged to `main` as `24c17c8` (PR #15) after the GitHub tests
+   passed. The merge didn't start an Xcode Cloud build that we could see, so Joey started one on `main` by hand.
+   **That build failed on export; nothing reached testers.** It compiled, but App Store, Ad Hoc and Development exports all
+   failed. App Store Connect lists the error under Code Signing.
+   **Fixed 25 Dec; the Xcode Cloud rebuild of `24c17c8` passed with 0 errors.** With Joey signed in to Xcode, a signed archive and App Store
+   export on this Mac both succeeded with no source changes. Xcode created the signing profile for
+   `BitChor.ProvGate.watchkitapp`, which this Mac didn't have before; the missing app ID was probably what broke the first
+   cloud build. App, widget and watch app are all signed with Apple Distribution, version 1.3.1. The local export wasn't uploaded.
+   **Dry run on the installed release build, 25 Dec 10:47-10:48 UTC: passed.** Six presses (Full, Pedestrian, Right, Left,
+   Left, Right) each went through the live relay (HTTP 200) and reached the emulator once. All were dry run. The app's first
+   status request had Dry run off, as expected for a TestFlight build.
+   **Without the phone, 25 Dec: passed.** With the phone turned off (Joey), Full at 10:59:53 and Pedestrian at 10:59:58 UTC,
+   both dry run, reached the emulator once each. Not known: whether the watch used cellular or Wi-Fi.
+   **First real press from the watch, 25 Dec 11:07:15 UTC: passed.** One Pedestrian; the relay sent it once with
+   `dryRun: false`, the Pi logged it once, the relay got success back in 1.1 s, and Joey saw the gate open.
+   **Login on the real watch, 25 Dec (Joey):** logout, a wrong password and "Use iPhone login" work, with three things to fix:
+   - Logging out in Settings gives no feedback: Settings stays open until you leave it.
+   - The wrong-password message is at the top of the form, out of sight. Scroll to it.
+   - "Use iPhone login" failed the first time and worked the second. The relay got no request for the first try, so it
+     probably failed between watch and phone. Likely the phone wasn't reachable yet; not confirmed.
+   A code review and a security review were done on 25 Dec; fixes are still to be agreed with Joey.
+   PR #16 (merged 25 Dec, `797224e`) stops CI uploading raw test result bundles. CI's live-broker tests now use a
+   login limited to the dry-run topics, and pass.
+   **Fixes in PR #17 (branch `watch-fixes`), 25 Dec. The app part isn't merged or tried on a real watch yet.** 87 app tests in the run
+   (13 new, for the watch app's logic) and all relay tests with `-race` pass; the watch app builds.
+   - Watch: a phone login is checked before it replaces the watch's own; a late rejection no longer deletes a newer login;
+     "no reply" stays until dismissed; Left and Right show inside or outside; an offline gate shows as offline; logout closes
+     Settings and says so; login errors scroll into view; "Use iPhone login" keeps trying for 8 seconds.
+   - Watch and relay: one ID per tap. The Pi already ignores repeats, so it needs no update for this.
+   - Relay: active requests finish before a shutdown; the 10-second limit counts from when the request arrives; an answer
+     that arrives just before a dropped connection is no longer lost.
+   **Relay deployed 25 Dec** as revision `provgate-relay-00003-26z`, real commands still allowed. It accepts both watch app
+   versions. Checked live with dry runs: the old format works, and the same ID sent twice pressed the emulator once.
+   Don't roll back to `00002` once the new watch app is out: that one refuses requests that contain an `id`.
+   For the Pi's next update (about 2 Jan, with the HiveMQ removal): ignore retained messages on the control topic.
+   Not yet tested: Full, Left and Right for real from the watch. Not confirmed: that the build is available to the whole
+   internal group.
 
 ## Ask Joey before
 

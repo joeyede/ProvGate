@@ -3,17 +3,9 @@ import WatchConnectivity
 
 /// Gets the login from the iPhone app. See WatchLoginSender on the phone side.
 /// The phone only announces that it has a login; the login itself comes in a direct reply.
-final class PhoneLoginReceiver: NSObject {
-    enum Answer {
-        case login(WatchLogin)
-        case noLogin
-        case unreachable
-    }
-
-    /// The phone announced a login, or came within reach.
+final class PhoneLoginReceiver: NSObject, PhoneLoginSource {
     var onChange: (() -> Void)?
 
-    /// Revision of the login the phone last announced, or nil if it has none.
     var offeredRevision: String? {
         guard WCSession.isSupported(), WCSession.default.activationState == .activated else { return nil }
         return WatchLogin.offeredRevision(in: WCSession.default.receivedApplicationContext)
@@ -26,12 +18,22 @@ final class PhoneLoginReceiver: NSObject {
     }
 
     /// Asks the phone for its login. This wakes the iPhone app if needed.
-    func requestLogin() async -> Answer {
+    /// Asking again is harmless: this only reads the login.
+    func requestLogin(patience: Duration) async -> PhoneLoginAnswer {
+        let deadline = ContinuousClock.now + patience
+        while true {
+            let answer = await askOnce()
+            guard case .unreachable = answer, ContinuousClock.now < deadline, !Task.isCancelled else { return answer }
+            try? await Task.sleep(for: .milliseconds(500))
+        }
+    }
+
+    private func askOnce() async -> PhoneLoginAnswer {
         let session = WCSession.default
         guard session.activationState == .activated, session.isReachable else { return .unreachable }
         return await withCheckedContinuation { continuation in
             session.sendMessage(WatchLogin.request, replyHandler: { @Sendable reply in
-                continuation.resume(returning: WatchLogin(dictionary: reply).map(Answer.login) ?? .noLogin)
+                continuation.resume(returning: WatchLogin(dictionary: reply).map(PhoneLoginAnswer.login) ?? .noLogin)
             }, errorHandler: { @Sendable _ in
                 continuation.resume(returning: .unreachable)
             })

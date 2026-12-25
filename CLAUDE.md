@@ -126,7 +126,10 @@ App-target coverage is ~87% with all targets run; the MQTT/logic layer (`MQTTMan
 - **Login:** `WatchLoginSender` (iOS) announces over WatchConnectivity that a login was saved with "Remember me"; `PhoneLoginReceiver` (watch) then asks for it and gets it in a direct reply. **Never put the login in an application context:** WatchConnectivity saves that in a file outside the Keychain. It carries only `CredentialsStore.revision()`, a random ID that changes with the login. The watch keeps its own Keychain copy. Logging out on the phone does not log the watch out, and after logging out on the watch the phone login is only used again on request.
 - **Relay address:** `ProvGateWatch/WatchConfig.swift`. While it is empty the watch shows "Relay address not set".
 - **Dry run:** the watch has its own switch, independent of the phone's. Debug builds start with it on.
-- **Never retry a command** in the watch app or the relay: a second one could move the gate twice. "No reply" means the outcome is unknown.
+- **Never retry a command** in the watch app or the relay: a second one could move the gate twice. "No reply" means the outcome is unknown, so that message stays until it is dismissed.
+- **One ID per tap:** the watch creates it, and the relay uses it for both the correlation data and the reply topic, because gate-remote ignores a repeat only when both match.
+- **A login from the phone is checked with the relay before it replaces the watch's own**, so a mistyped one can't log the watch out.
+- **Tests:** `ProvGateTests` also compiles `WatchGateModel`, `RelayClient` and `WatchConfig` (`WatchGateModelTests`).
 - **Shared files:** `GateHelpers`, `CredentialsStore` and `WatchLogin` are compiled into the watch target through explicit file references, like the widget's.
 - Building the ProvGate scheme also builds the watch app, so Xcode needs the watchOS platform installed.
 

@@ -14,8 +14,8 @@ struct WatchGateView: View {
                         WatchGateButton(systemImage: "arrow.up.left.and.arrow.down.right", label: "Full Open", action: "full")
                     }
                     GridRow {
-                        WatchGateButton(systemImage: "arrow.left", label: "Left", action: "left")
-                        WatchGateButton(systemImage: "arrow.right", label: "Right", action: "right")
+                        WatchGateButton(systemImage: "arrow.left", label: "Left", action: "left", dependsOnSide: true)
+                        WatchGateButton(systemImage: "arrow.right", label: "Right", action: "right", dependsOnSide: true)
                     }
                 }
                 Toggle(isOn: $model.isOutsideView) {
@@ -50,7 +50,16 @@ struct WatchGateView: View {
                     .font(.caption2.weight(.bold))
                     .foregroundStyle(.orange)
             }
-            if let notice = model.notice {
+            if let notice = model.notice, notice.kind == .warning {
+                Button { model.dismissNotice() } label: {
+                    VStack(spacing: 2) {
+                        Text(notice.text).foregroundStyle(notice.color)
+                        Text("Tap to dismiss").font(.caption2).foregroundStyle(.secondary)
+                    }
+                    .multilineTextAlignment(.center)
+                }
+                .buttonStyle(.plain)
+            } else if let notice = model.notice {
                 Text(notice.text)
                     .foregroundStyle(notice.color)
                     .multilineTextAlignment(.center)
@@ -98,11 +107,16 @@ private struct WatchGateButton: View {
     let systemImage: String
     let label: String
     let action: String
+    /// Left and Right swap between inside and outside, so they show which one is set.
+    var dependsOnSide = false
     @Environment(WatchGateModel.self) private var model
+
+    private var side: String { model.isOutsideView ? "outside" : "inside" }
+    private var fullLabel: String { dependsOnSide ? "\(label) from \(side)" : label }
 
     var body: some View {
         Button {
-            Task { await model.send(action, label: label) }
+            Task { await model.send(action, label: fullLabel) }
         } label: {
             VStack(spacing: 4) {
                 if model.sendingAction == action {
@@ -110,10 +124,15 @@ private struct WatchGateButton: View {
                 } else {
                     Image(systemName: systemImage).font(.title3).frame(height: 24)
                 }
-                Text(label)
-                    .font(.caption2.weight(.semibold))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
+                HStack(spacing: 3) {
+                    if dependsOnSide {
+                        Image(systemName: model.isOutsideView ? "leaf" : "house")
+                    }
+                    Text(label)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                }
+                .font(.caption2.weight(.semibold))
             }
             .frame(maxWidth: .infinity, minHeight: 60)
             .background(Color.accentColor)
@@ -123,7 +142,7 @@ private struct WatchGateButton: View {
         .buttonStyle(.plain)
         .disabled(model.sendingAction != nil)
         .opacity(model.sendingAction == nil || model.sendingAction == action ? 1 : 0.5)
-        .accessibilityLabel(label)
+        .accessibilityLabel(fullLabel)
     }
 }
 

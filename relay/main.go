@@ -10,6 +10,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -44,18 +45,35 @@ func main() {
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
+	if err := run(ctx, srv, log, dryRunOnly); err != nil {
+		log.Error("server stopped", "error", err)
+		os.Exit(1)
+	}
+}
+
+// run serves until ctx ends, then lets active requests finish: a command may already
+// have moved the gate, and the watch still needs the answer.
+func run(ctx context.Context, srv *http.Server, log *slog.Logger, dryRunOnly bool) error {
+	l, err := net.Listen("tcp", srv.Addr)
+	if err != nil {
+		return err
+	}
+	finished := make(chan struct{})
 	go func() {
+		defer close(finished)
 		<-ctx.Done()
+		// Cloud Run allows 10 seconds.
 		shutdown, cancel := context.WithTimeout(context.Background(), 9*time.Second)
 		defer cancel()
 		_ = srv.Shutdown(shutdown)
 	}()
 
-	log.Info("relay listening", "addr", srv.Addr, "dryRunOnly", dryRunOnly)
-	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-		log.Error("server stopped", "error", err)
-		os.Exit(1)
+	log.Info("relay listening", "addr", l.Addr().String(), "dryRunOnly", dryRunOnly)
+	if err := srv.Serve(l); !errors.Is(err, http.ErrServerClosed) {
+		return err
 	}
+	<-finished // Serve returns as soon as the shutdown starts
+	return nil
 }
 
 // parseDryRunOnly fails closed: real gate commands are allowed only when the

@@ -2,7 +2,9 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net"
@@ -10,6 +12,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -24,6 +27,7 @@ import (
 type rig struct {
 	http   *httptest.Server
 	broker *mqtt.Server
+	relay  *Broker
 	logs   *bytes.Buffer
 
 	mu       sync.Mutex
@@ -85,6 +89,7 @@ func newRig(t *testing.T, dryRunOnly bool) *rig {
 	r := &rig{broker: b, logs: &bytes.Buffer{}}
 	log := slog.New(slog.NewJSONHandler(lockedWriter{&r.mu, r.logs}, nil))
 	br := &Broker{URL: "ws://" + addr + "/mqtt", ReplyTimeout: 700 * time.Millisecond, PresenceTimeout: 300 * time.Millisecond}
+	r.relay = br
 	r.http = httptest.NewServer(NewServer(br, log, dryRunOnly).Handler())
 	t.Cleanup(r.http.Close)
 	return r
@@ -166,8 +171,8 @@ func TestCommandReachesGateAndReturnsItsReply(t *testing.T) {
 	if string(got[0].Payload) != `{"action":"pedestrian"}` {
 		t.Fatalf("payload %s", got[0].Payload)
 	}
-	if e := got[0].Properties.MessageExpiryInterval; e == 0 || e > commandExpirySeconds {
-		t.Fatalf("message expiry %d, want 1..%d", e, commandExpirySeconds)
+	if e := got[0].Properties.MessageExpiryInterval; e == 0 || e > 10 {
+		t.Fatalf("message expiry %d, want 1..10", e)
 	}
 	if !strings.HasPrefix(got[0].Properties.ResponseTopic, "gate/responses/gate_watch_") {
 		t.Fatalf("response topic %q", got[0].Properties.ResponseTopic)
@@ -217,6 +222,112 @@ func TestSilentGateTimesOutWithoutRetrying(t *testing.T) {
 	}
 }
 
+func TestPressIDReachesTheGateUnchanged(t *testing.T) {
+	r := newRig(t, false)
+	r.attachGate(t, "gate", "success")
+	const id = "0B9E6C1A-53C4-4E0B-9F6B-2C1D3E4F5A6B"
+	for i := 0; i < 2; i++ { // the same request twice
+		r.do(t, "POST", "/v1/command", `{"action":"left","dryRun":false,"id":"`+id+`"}`, pw)
+	}
+	got := r.commands()
+	if len(got) != 2 {
+		t.Fatalf("got %d commands", len(got))
+	}
+	// gate-remote drops the second only if both of these match.
+	for _, c := range got {
+		if string(c.Properties.CorrelationData) != id || c.Properties.ResponseTopic != "gate/responses/gate_watch_"+id {
+			t.Fatalf("correlation %q, reply topic %q", c.Properties.CorrelationData, c.Properties.ResponseTopic)
+		}
+	}
+}
+
+func TestPressesWithoutAnIDAreAllDifferent(t *testing.T) {
+	r := newRig(t, false)
+	r.attachGate(t, "gate", "success")
+	for i := 0; i < 2; i++ {
+		code, body, _ := r.do(t, "POST", "/v1/command", `{"action":"left","dryRun":false}`, pw)
+		expect(t, code, body, 200, "status", "success")
+	}
+	got := r.commands()
+	if len(got) != 2 || bytes.Equal(got[0].Properties.CorrelationData, got[1].Properties.CorrelationData) {
+		t.Fatal("two presses must have two IDs")
+	}
+}
+
+func TestSlowRequestIsDroppedNotSentLate(t *testing.T) {
+	r := newRig(t, false)
+	r.attachGate(t, "gate", "success")
+	send := func(age time.Duration) error {
+		_, err := r.relay.Command(context.Background(), "joey", pw, Press{Action: "full", Received: time.Now().Add(-age)})
+		return err
+	}
+	if err := send(commandLifetime); !errors.Is(err, ErrUnreachable) {
+		t.Fatalf("got %v, want ErrUnreachable", err)
+	}
+	if n := len(r.commands()); n != 0 {
+		t.Fatalf("a late command was sent %d times", n)
+	}
+	// Time already spent comes off the expiry.
+	if err := send(6 * time.Second); err != nil {
+		t.Fatal(err)
+	}
+	if e := r.commands()[0].Properties.MessageExpiryInterval; e == 0 || e > 4 {
+		t.Fatalf("expiry %d, want 1..4", e)
+	}
+}
+
+func TestShutdownWaitsForTheAnswer(t *testing.T) {
+	started := make(chan struct{})
+	addr := freeAddr(t)
+	srv := &http.Server{Addr: addr, Handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		close(started)
+		time.Sleep(500 * time.Millisecond)
+		_, _ = io.WriteString(w, "done")
+	})}
+	ctx, stop := context.WithCancel(context.Background())
+	defer stop()
+	var answered atomic.Bool
+	client := make(chan error, 1)
+	go func() {
+		var resp *http.Response
+		var err error
+		for i := 0; i < 100; i++ {
+			if resp, err = http.Get("http://" + addr); err == nil {
+				break
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		if err == nil {
+			var b []byte
+			b, err = io.ReadAll(resp.Body)
+			resp.Body.Close()
+			answered.Store(string(b) == "done")
+		}
+		client <- err
+	}()
+	go func() { <-started; stop() }()
+	begun := time.Now()
+	if err := run(ctx, srv, slog.New(slog.NewTextHandler(io.Discard, nil)), true); err != nil {
+		t.Fatal(err)
+	}
+	if time.Since(begun) < 500*time.Millisecond {
+		t.Fatal("run returned before the active request finished")
+	}
+	if err := <-client; err != nil || !answered.Load() {
+		t.Fatalf("the caller lost its answer: %v", err)
+	}
+}
+
+func freeAddr(t *testing.T) string {
+	t.Helper()
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	return l.Addr().String()
+}
+
 func TestNobodyListening(t *testing.T) {
 	r := newRig(t, false)
 	code, body, _ := r.do(t, "POST", "/v1/command", `{"action":"left","dryRun":false}`, pw)
@@ -231,7 +342,8 @@ func TestMalformedRequestsAreRejectedBeforeTheBroker(t *testing.T) {
 	r := newRig(t, false)
 	r.attachGate(t, "gate", "success")
 	for _, b := range []string{``, `{}`, `{"action":"full"}`, `{"action":"explode","dryRun":false}`,
-		`{"action":"full","dryRun":false,"x":1}`, `{"action":"` + strings.Repeat("a", 5000) + `","dryRun":true}`} {
+		`{"action":"full","dryRun":false,"x":1}`, `{"action":"full","dryRun":false,"id":"short"}`,
+		`{"action":"full","dryRun":false,"id":"0123456789abcdef/#"}`, `{"action":"` + strings.Repeat("a", 5000) + `","dryRun":true}`} {
 		code, body, _ := r.do(t, "POST", "/v1/command", b, pw)
 		expect(t, code, body, 400, "code", "bad_request")
 	}
