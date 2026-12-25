@@ -109,7 +109,7 @@ Relay API, settings and deploy commands are in `relay/README.md`.
    A code review and a security review were done on 25 Dec; fixes are still to be agreed with Joey.
    PR #16 (merged 25 Dec, `797224e`) stops CI uploading raw test result bundles. CI's live-broker tests now use a
    login limited to the dry-run topics, and pass.
-   **Fixes written on branch `watch-fixes`, 25 Dec. Not committed, deployed or tried on a real watch.** 87 app tests in the run
+   **Fixes in PR #17 (branch `watch-fixes`), 25 Dec. The app part isn't merged or tried on a real watch yet.** 87 app tests in the run
    (13 new, for the watch app's logic) and all relay tests with `-race` pass; the watch app builds.
    - Watch: a phone login is checked before it replaces the watch's own; a late rejection no longer deletes a newer login;
      "no reply" stays until dismissed; Left and Right show inside or outside; an offline gate shows as offline; logout closes
@@ -117,8 +117,9 @@ Relay API, settings and deploy commands are in `relay/README.md`.
    - Watch and relay: one ID per tap. The Pi already ignores repeats, so it needs no update for this.
    - Relay: active requests finish before a shutdown; the 10-second limit counts from when the request arrives; an answer
      that arrives just before a dropped connection is no longer lost.
-   **Deploy the relay before the new watch app:** the live relay refuses requests that contain an `id`. The new relay accepts
-   both versions.
+   **Relay deployed 25 Dec** as revision `provgate-relay-00003-26z`, real commands still allowed. It accepts both watch app
+   versions. Checked live with dry runs: the old format works, and the same ID sent twice pressed the emulator once.
+   Don't roll back to `00002` once the new watch app is out: that one refuses requests that contain an `id`.
    For the Pi's next update (about 2 Jan, with the HiveMQ removal): ignore retained messages on the control topic.
    Not yet tested: Full, Left and Right for real from the watch. Not confirmed: that the build is available to the whole
    internal group.
