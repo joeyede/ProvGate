@@ -8,4 +8,8 @@ If you use the Apple Watch or Wear OS app, the phone app can pass your saved cre
 
 Like most online services, the servers the apps connect to receive your device's network (IP) address. The watch relay's logs, which include IP addresses, are used only for security and troubleshooting, and are deleted after 30 days. The phone apps connect to our message broker, EMQX Cloud, which may keep its own connection logs.
 
+## Deleting your data
+
+To ask for your ProvGate data to be deleted, email the address below. We will delete any data we hold that we can identify as yours. Relay logs, which include IP addresses, are deleted automatically after 30 days. To remove the login saved on your phone or watch, log out in the app on each device.
+
 **Contact:** joey.edelstein@gmail.com
