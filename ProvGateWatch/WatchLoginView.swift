@@ -10,12 +10,36 @@ struct WatchLoginView: View {
         !password.trimmingCharacters(in: .whitespaces).isEmpty
     }
 
+    private static let messageID = "message"
+
     var body: some View {
+        ScrollViewReader { proxy in
+            form
+                .onChange(of: model.isBusy) { _, isBusy in
+                    // The message is at the top, but the user is usually at the "Log in" button.
+                    guard !isBusy, model.loginError != nil else { return }
+                    withAnimation { proxy.scrollTo(Self.messageID, anchor: .top) }
+                }
+        }
+        .disabled(model.isBusy)
+        .overlay {
+            if model.isBusy { ProgressView() }
+        }
+        .navigationTitle("ProvGate")
+        .sensoryFeedback(.error, trigger: model.loginError) { _, error in error != nil }
+    }
+
+    private var form: some View {
         Form {
             if let error = model.loginError {
                 Text(error)
                     .font(.footnote)
                     .foregroundStyle(.red)
+                    .id(Self.messageID)
+            } else if model.justLoggedOut {
+                Label("Logged out", systemImage: "checkmark.circle")
+                    .font(.footnote)
+                    .foregroundStyle(.green)
             }
             Section {
                 Button {
@@ -37,10 +61,5 @@ struct WatchLoginView: View {
                 .disabled(!canLogIn)
             }
         }
-        .disabled(model.isBusy)
-        .overlay {
-            if model.isBusy { ProgressView() }
-        }
-        .navigationTitle("ProvGate")
     }
 }

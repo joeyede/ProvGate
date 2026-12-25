@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(ProvGate)
+@testable import ProvGate // only in ProvGateTests, which compiles this file too
+#endif
 
 nonisolated enum RelayError: Error, Equatable {
     case notConfigured
@@ -27,7 +30,7 @@ nonisolated enum RelayError: Error, Equatable {
 }
 
 /// Talks to the relay over plain HTTPS, the only networking watchOS allows here.
-nonisolated struct RelayClient: Sendable {
+nonisolated struct RelayClient: GateRelay {
     var baseURL: URL? = URL(string: WatchConfig.relayURL)
 
     private static let session: URLSession = {
@@ -42,7 +45,7 @@ nonisolated struct RelayClient: Sendable {
 
     private struct StatusReply: Decodable { let gate: String }
     private struct ErrorReply: Decodable { let code: String }
-    private struct CommandBody: Encodable { let action: String; let dryRun: Bool }
+    private struct CommandBody: Encodable { let action: String; let dryRun: Bool; let id: String }
 
     /// Checks the login and returns whether the gate's controller is online.
     func status(login: WatchLogin, dryRun: Bool) async throws -> GatePresence {
@@ -57,11 +60,12 @@ nonisolated struct RelayClient: Sendable {
     }
 
     /// Sends one command and returns once the gate has confirmed it. Never retries.
-    func command(_ action: String, login: WatchLogin, dryRun: Bool) async throws {
+    /// - Parameter id: unique to this tap, so the gate can recognise a duplicate.
+    func command(_ action: String, id: String, login: WatchLogin, dryRun: Bool) async throws {
         var request = try makeRequest("v1/command", login: login)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try JSONEncoder().encode(CommandBody(action: action, dryRun: dryRun))
+        request.httpBody = try JSONEncoder().encode(CommandBody(action: action, dryRun: dryRun, id: id))
         _ = try await send(request, isCommand: true)
     }
 

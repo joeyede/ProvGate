@@ -110,6 +110,15 @@
 			);
 			target = 7F9B35262FA6AA0B009699B0 /* ProvGate */;
 		};
+		A7C400000000000000000012 /* Exceptions for "ProvGateWatch" folder in "ProvGateTests" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				RelayClient.swift,
+				WatchConfig.swift,
+				WatchGateModel.swift,
+			);
+			target = 7F9B35352FA6AA0C009699B0 /* ProvGateTests */;
+		};
 /* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -141,6 +150,9 @@
 		};
 		A7C400000000000000000003 /* ProvGateWatch */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				A7C400000000000000000012 /* Exceptions for "ProvGateWatch" folder in "ProvGateTests" target */,
+			);
 			path = ProvGateWatch;
 			sourceTree = "<group>";
 		};

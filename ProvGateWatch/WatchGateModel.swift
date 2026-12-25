@@ -1,8 +1,36 @@
 import Foundation
 import Observation
+#if canImport(ProvGate)
+@testable import ProvGate // only in ProvGateTests, which compiles this file too
+#endif
+
+/// What the model needs from the relay.
+protocol GateRelay: Sendable {
+    func status(login: WatchLogin, dryRun: Bool) async throws -> GatePresence
+    func command(_ action: String, id: String, login: WatchLogin, dryRun: Bool) async throws
+}
+
+enum PhoneLoginAnswer: Sendable {
+    case login(WatchLogin)
+    case noLogin
+    case unreachable
+}
+
+/// What the model needs from the iPhone app.
+@MainActor
+protocol PhoneLoginSource: AnyObject {
+    /// The phone announced a login, or came within reach.
+    var onChange: (() -> Void)? { get set }
+    /// Revision of the login the phone last announced, or nil if it has none.
+    var offeredRevision: String? { get }
+    func activate()
+    /// Asks the phone for its login, trying for up to `patience` while it is out of reach.
+    func requestLogin(patience: Duration) async -> PhoneLoginAnswer
+}
 
 /// State and actions of the watch app. The login lives in the watch's own Keychain,
 /// so once it is there the app works without the iPhone.
+@MainActor
 @Observable
 final class WatchGateModel {
 
@@ -16,6 +44,7 @@ final class WatchGateModel {
     private(set) var isLoggedIn = false
     private(set) var isBusy = false
     private(set) var loginError: String?
+    private(set) var justLoggedOut = false
     private(set) var gate: GatePresence = .unknown
     private(set) var isChecking = false
     private(set) var statusError: String?
@@ -41,13 +70,17 @@ final class WatchGateModel {
 
     @ObservationIgnored private let store: CredentialsStore
     @ObservationIgnored private let defaults: UserDefaults
-    @ObservationIgnored private let relay: RelayClient
-    @ObservationIgnored private let phone = PhoneLoginReceiver()
+    @ObservationIgnored private let relay: any GateRelay
+    @ObservationIgnored private let phone: any PhoneLoginSource
+    /// How long results stay on screen; shortened in tests.
+    @ObservationIgnored var successDuration: Duration = .seconds(4)
+    @ObservationIgnored var failureDuration: Duration = .seconds(10)
     @ObservationIgnored private var isAskingPhone = false
 
-    init(store: CredentialsStore = CredentialsStore(service: "ProvGate.Watch"),
-         defaults: UserDefaults = .standard,
-         relay: RelayClient = RelayClient()) {
+    init(phone: any PhoneLoginSource,
+         relay: any GateRelay = RelayClient(),
+         store: CredentialsStore = CredentialsStore(service: "ProvGate.Watch"),
+         defaults: UserDefaults = .standard) {
         #if DEBUG
         // Builds run from Xcode start in dry run, so testing can't move the real gate.
         defaults.register(defaults: [Key.dryRun: true])
@@ -55,6 +88,7 @@ final class WatchGateModel {
         self.store = store
         self.defaults = defaults
         self.relay = relay
+        self.phone = phone
         self.isOutsideView = defaults.bool(forKey: Key.outside)
         self.isDryRun = defaults.bool(forKey: Key.dryRun)
         self.isLoggedIn = savedLogin != nil
@@ -91,21 +125,38 @@ final class WatchGateModel {
     // MARK: - Login
 
     /// Asks the phone for its login if it announced one the watch should take.
-    /// If the phone is out of reach, the next change or app opening tries again.
+    /// If the phone or the relay is out of reach, the next change or app opening tries again.
+    /// The login is checked first: a mistyped one on the phone must not replace one that works.
     private func takePhoneLoginIfOffered() async {
         guard !isAskingPhone, !isBusy, shouldAskPhone else { return }
         isAskingPhone = true
         defer { isAskingPhone = false }
         let revision = phone.offeredRevision
-        guard case .login(let login) = await phone.requestLogin() else { return }
+        guard case .login(let login) = await phone.requestLogin(patience: .zero) else { return }
         // The user may have logged in or out on the watch while the phone was answering.
         guard !isBusy, shouldAskPhone else { return }
         guard login != savedLogin else {
             handledRevision = revision
             return
         }
+        let wasDryRun = isDryRun
+        let state: GatePresence
+        do {
+            state = try await relay.status(login: login, dryRun: wasDryRun)
+        } catch {
+            guard error as? RelayError == .badLogin, !isBusy, shouldAskPhone else { return }
+            handledRevision = revision // don't try this one again
+            if !isLoggedIn {
+                phoneLogin = .newOnly
+                loginError = "The login saved on your iPhone doesn't work. Log in again there, or here"
+            }
+            return
+        }
+        guard !isBusy, shouldAskPhone else { return }
         accept(login, revision: revision)
-        await refresh()
+        guard wasDryRun == isDryRun else { return await refresh() }
+        gate = state
+        statusError = nil
     }
 
     private var shouldAskPhone: Bool {
@@ -117,14 +168,16 @@ final class WatchGateModel {
         guard !isBusy else { return }
         isBusy = true
         loginError = nil
+        justLoggedOut = false
         defer { isBusy = false }
-        switch await phone.requestLogin() {
+        // The phone is often out of reach for the first few seconds after the watch wakes.
+        switch await phone.requestLogin(patience: .seconds(8)) {
         case .login(let login):
             await verify(login)
         case .noLogin:
             loginError = "Log in to ProvGate on your iPhone with Remember me on, then try again"
         case .unreachable:
-            loginError = "Can't reach your iPhone. Keep it nearby with ProvGate installed, then try again"
+            loginError = "Can't reach your iPhone. Open ProvGate on it, keep it nearby and try again"
         }
     }
 
@@ -135,6 +188,7 @@ final class WatchGateModel {
         else { return }
         isBusy = true
         loginError = nil
+        justLoggedOut = false
         defer { isBusy = false }
         await verify(login)
     }
@@ -154,12 +208,14 @@ final class WatchGateModel {
         store.save(username: login.username, password: login.password, rememberMe: true)
         phoneLogin = .always
         loginError = nil
+        justLoggedOut = false
         isLoggedIn = true
     }
 
     func logOut() {
         forgetLogin(phoneLogin: .never)
         loginError = nil
+        justLoggedOut = true
     }
 
     private func forgetLogin(phoneLogin policy: PhoneLoginPolicy) {
@@ -215,26 +271,45 @@ final class WatchGateModel {
         defer { sendingAction = nil }
         let actual = GateHelpers.resolvedAction(action, isOutsideView: isOutsideView)
         do {
-            try await relay.command(actual, login: login, dryRun: isDryRun)
+            // One ID per tap: the gate ignores a second command with the same one.
+            try await relay.command(actual, id: UUID().uuidString, login: login, dryRun: isDryRun)
             show(.success, "\(label): done")
             gate = .online
             statusError = nil
         } catch let error as RelayError {
             switch error {
-            case .badLogin: loginRejected()
-            case .noReply:  show(.warning, error.message)
-            default:        show(.failure, error.message)
+            case .badLogin where login == savedLogin:
+                loginRejected()
+            case .badLogin:
+                // A new login arrived while this was on its way: keep it.
+                show(.failure, "Login was updated. Nothing sent, try again")
+            case .noReply:
+                let time = Date.now.formatted(date: .omitted, time: .shortened)
+                show(.warning, "\(label), \(time): no reply. Check the gate")
+            case .gateOffline:
+                gate = .offline
+                statusError = nil
+                show(.failure, error.message)
+            default:
+                show(.failure, error.message)
             }
         } catch {
             show(.failure, Self.text(for: error))
         }
     }
 
+    func dismissNotice() {
+        notice = nil
+    }
+
     private func show(_ kind: Notice.Kind, _ text: String) {
         let new = Notice(kind: kind, text: text)
         notice = new
+        // The gate may have moved: that stays on screen until dismissed or the next press.
+        guard kind != .warning else { return }
+        let duration = kind == .success ? successDuration : failureDuration
         Task { [weak self] in
-            try? await Task.sleep(for: .seconds(kind == .success ? 4 : 10))
+            try? await Task.sleep(for: duration)
             guard let self, self.notice?.id == new.id else { return }
             self.notice = nil
         }
