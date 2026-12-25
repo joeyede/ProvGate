@@ -64,8 +64,6 @@ jobs:
           fi
 
       - name: Run tests
-        env:
-          RESULT_BUNDLE_PATH: /tmp/test-results.xcresult
         run: |
           if [ -f ~/.provgate-test-env ]; then
             bash scripts/run-tests.sh --with-env
@@ -73,10 +71,5 @@ jobs:
             bash scripts/run-tests.sh
           fi
 
-      - name: Upload test results
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: test-results
-          path: /tmp/test-results.xcresult
-          if-no-files-found: ignore
+      # Don't upload the result bundle: artifacts of a public repo can be downloaded
+      # by others. run-tests.sh prints the end of the log on failure.
